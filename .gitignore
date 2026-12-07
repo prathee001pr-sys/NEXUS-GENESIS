@@ -221,3 +221,12 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Private runtime assets
+*.pt
+*.safetensors
+*.mp4
+*.wav
+*.sqlite3
+upstreams/
+.env.*
