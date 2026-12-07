@@ -1,0 +1,91 @@
+name: Collect 12 pinned upstream sources
+on:
+  push:
+    branches: [feature/upstream-source-collection]
+    paths: ['.github/workflows/upstream-collection.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  collect:
+    name: Collect ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - name: 'ComfyUI'
+            repo: 'Comfy-Org/ComfyUI'
+            sha: 'd26f67f3b9b4dc05fab19ad385b17d2c2886303c'
+          - name: 'FLUX2'
+            repo: 'black-forest-labs/flux2'
+            sha: '50fe5162777813d869182b139e83b10743caef15'
+          - name: 'Wan2.2'
+            repo: 'Wan-Video/Wan2.2'
+            sha: '1ea34ff48f87168174e12956e200b1d908b1c5ff'
+          - name: 'MuseTalk'
+            repo: 'TMElyralab/MuseTalk'
+            sha: 'c7513c27150a86d8c11222a5058940269fd06196'
+          - name: 'ACE-Step-1.5'
+            repo: 'ACE-Music/ACE-Step-1.5'
+            sha: 'ca1e85fe9430179831e6bc6be790c332190a3866'
+          - name: 'HyperFrames'
+            repo: 'heygen-com/hyperframes'
+            sha: 'a31e0edcd2f7cdc171fbeec99df0a45828b419be'
+          - name: 'FFmpeg'
+            repo: 'FFmpeg/FFmpeg'
+            sha: 'd27e50638ce052216f76867fe1b3cc186117989a'
+          - name: 'Ollama'
+            repo: 'ollama/ollama'
+            sha: '5823000cfc7ce4f4d30b291503eeedd0441a9510'
+          - name: 'Whisper'
+            repo: 'openai/whisper'
+            sha: '86098128c0b4f24f0e2aa2994de830614b474227'
+          - name: 'OpenMontage'
+            repo: 'OpenMontageInc/OpenMontage'
+            sha: 'ba0f204eabf9e9e7ecbc7ad2f14a0c4988e39745'
+          - name: 'OpenCV'
+            repo: 'opencv/opencv'
+            sha: '95f1ab66574d7dd0157a40de83ab8ef314dddbb9'
+          - name: 'PaddleOCR'
+            repo: 'PaddlePaddle/PaddleOCR'
+            sha: '5cf92330404ea5860077b488557bdce2268e980e'
+    env:
+      UPSTREAM_NAME: ${{ matrix.name }}
+      UPSTREAM_REPO: ${{ matrix.repo }}
+      UPSTREAM_SHA: ${{ matrix.sha }}
+    steps:
+      - name: Download original public source snapshot
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/collection"
+          cd "$RUNNER_TEMP/collection"
+          curl --fail --location --retry 3 --connect-timeout 20 --max-time 600 \
+            "https://codeload.github.com/$UPSTREAM_REPO/zip/$UPSTREAM_SHA" \
+            --output source.zip
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, zipfile
+          p = pathlib.Path("source.zip")
+          with zipfile.ZipFile(p) as z:
+              files = z.infolist()
+              assert files, "empty archive"
+              roots = {x.filename.split("/")[0] for x in files}
+              assert len(roots) == 1 and next(iter(roots)).endswith(os.environ["UPSTREAM_SHA"]), "unexpected archive root"
+              bad = z.testzip()
+              if bad is not None:
+                  raise ValueError("CRC failed: " + bad)
+              notices = [x.filename for x in files if x.filename.rsplit("/",1)[-1].lower().startswith(("license","licence","copying","notice"))]
+              info = {"repository":os.environ["UPSTREAM_REPO"],"commit":os.environ["UPSTREAM_SHA"],"url":"https://github.com/"+os.environ["UPSTREAM_REPO"]+"/archive/"+os.environ["UPSTREAM_SHA"]+".zip","bytes":p.stat().st_size,"sha256":hashlib.file_digest(p.open("rb"),"sha256").hexdigest(),"file_count":sum(not x.is_dir() for x in files),"license_notice_paths":notices,"archive_crc":"passed","scope":"original tracked source archive; excludes model weights not tracked in git, external LFS objects, and submodule contents; no execution or compatibility test; license review required before redistribution or integration"}
+          pathlib.Path("receipt.json").write_text(json.dumps(info,indent=2)+"\n")
+          print(json.dumps(info,indent=2))
+          PY
+      - name: Preserve verified source inventory
+        uses: actions/upload-artifact@v4
+        with:
+          name: source-receipt-${{ matrix.name }}
+          path: ${{ runner.temp }}/collection/receipt.json
+          if-no-files-found: error
+          retention-days: 7
