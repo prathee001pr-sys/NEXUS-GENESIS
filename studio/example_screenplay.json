@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "title": "The Locked Door",
+  "language": "Hindi",
+  "style": "Original fictional cinematic vertical drama",
+  "characters": [{"id": "arjun", "name": "Arjun", "appearance": "Fictional adult man, black hair, charcoal suit", "voice": "calm Hindi narrator", "wardrobe": "charcoal suit"}],
+  "shots": [
+    {"number": 1, "duration": 3, "characters": ["arjun"], "location": "Hotel lobby", "visual": "Arjun approaches the locked door", "camera": "Wide tracking shot", "lighting": "Warm practical lamps", "emotion": "Curiosity", "dialogue": [{"speaker": "arjun", "text": "यह दरवाजा बंद क्यों है?", "start": 0.2, "end": 2.8}]},
+    {"number": 2, "duration": 3, "characters": ["arjun"], "location": "Hotel lobby", "visual": "Arjun studies the lock", "camera": "Close-up", "lighting": "Warm practical lamps", "emotion": "Concern", "continuity": "Same suit, same door", "dialogue": []}
+  ]
+}

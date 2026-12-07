@@ -1,0 +1,7 @@
+# NEXUS GENESIS Batch 05 checkpoint
+
+Cumulative local source from Batch 04, preserving all previous modules. Added `studio/creative_engines.py`, `studio/creative_attach.py`, `tests/test_creative_engines.py`. 74 local tests passed (65 previous + 9 new), no skips; actual FFmpeg, OpenCV and Pillow media/asset tests, local Git, mock/fixture model interfaces. MuseTalk fixture uses actual media and synthetic subprocess, not AI lip-sync. HyperFrames fixture uses actual FFmpeg, not real browser rendering. FLUX/PaddleOCR fixture tests verify contracts only. New approvals bind generated candidate hashes and front reference dependencies, and lip-shot preserves matching audio. No model weights, real AI output, model quality or GPU verified. No commercial license clearance.
+
+Existing hosted evidence: 12/12 source archive collection jobs succeeded on run 47890230091. PR #2 original native adapter commit e9df4fe1e4c525b735d25087fe8bd94ef56344e2 had five hosted tests on Python 3.11/3.12/3.13. Full cumulative CI must be checked on the new commit. Direct container GitHub cloning remains DNS-blocked; exact source transfer through the GitHub connector is separate from shell cloning. Main branch remains owner-controlled; no trading changes. No private reference video or assets included.
+
+Next: actual licensed GPU smoke tests, OpenMontage offline documentary review, voice model/TTS, documentary rights registry, GENESIS EVOLVE, simple PWA. Do not interpret 11 engine interfaces as 11 proven engines. No 65% completed-work claim.

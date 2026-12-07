@@ -1,0 +1,15 @@
+test_actual_render (test_core.Tests.test_actual_render) ... ok
+test_comfy_rejection (test_core.Tests.test_comfy_rejection) ... ok
+test_digest (test_core.Tests.test_digest) ... ok
+test_duplicate (test_core.Tests.test_duplicate) ... ok
+test_empty_render (test_core.Tests.test_empty_render) ... ok
+test_invalid_duration (test_core.Tests.test_invalid_duration) ... ok
+test_loopback_only (test_core.Tests.test_loopback_only) ... ok
+test_missing_asset (test_core.Tests.test_missing_asset) ... ok
+test_ollama_contract (test_core.Tests.test_ollama_contract) ... ok
+test_restart (test_core.Tests.test_restart) ... ok
+
+----------------------------------------------------------------------
+Ran 10 tests in 0.678s
+
+OK
