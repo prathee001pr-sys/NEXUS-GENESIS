@@ -40,6 +40,8 @@ class LLMAdvisoryTests(unittest.TestCase):
         self.assertFalse(r["result"]["body"]["deterministic_ready"])
         self.assertEqual(r["steps"][3]["decision"]["task_id"],"none")
         self.assertEqual(len(self.contexts[-1]["priorities"]),4)
+        self.assertTrue(self.contexts[2]["tasks"])
+        self.assertTrue(all(t["blocking"] for t in self.contexts[2]["tasks"]))
         self.assertEqual(self.s.shot_assets(self.project,1),{})
         self.assertEqual(status(self.s,r["id"]),r)
     def test_selected_memory_only(self):
