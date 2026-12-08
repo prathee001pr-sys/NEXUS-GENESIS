@@ -23,7 +23,7 @@ def attach(studio,project,number,role,path,receipt):
         studio.db.execute('CREATE TABLE IF NOT EXISTS native_receipts(project TEXT, number INTEGER, role TEXT, asset TEXT NOT NULL REFERENCES media_assets(id), receipt TEXT NOT NULL, PRIMARY KEY(project,number,role), FOREIGN KEY(project,number) REFERENCES scenes(project,number))')
         # Unique slot constraint rejects competing attachment instead of overwriting.
         studio.db.execute('INSERT INTO shot_media VALUES(?,?,?,?)',(project,number,role,aid))
-        safe_receipt={k:v for k,v in receipt.items() if k in ('sha256','bytes','kind','task_id','index','creative_quality')}
+        safe_receipt={k:v for k,v in receipt.items() if k in ('sha256','bytes','kind','task_id','index','creative_quality','cue_plan_sha256','audio_quality')}
         studio.db.execute('INSERT INTO native_receipts VALUES(?,?,?,?,?)',(project,number,role,aid,json.dumps(safe_receipt,sort_keys=True)))
     return {'asset':aid,'sha256':asset['sha256'],'project':project,'shot':number,'role':role,'creative_quality':'not evaluated'}
 
