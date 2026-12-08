@@ -148,7 +148,7 @@ def bound_narration(studio, project, number):
     row = studio.db.execute("SELECT asset FROM shot_media WHERE project=? AND number=? AND role='narration'",(project,number)).fetchone()
     return row[0] if row else None
 
-def motion(studio, take_id, reviewed_sha, checkout, checkpoint, seed, look="neutral", muse=None):
+def motion(studio, take_id, reviewed_sha, checkout, checkpoint, seed, look="neutral", muse=None, *, runtime_guard=None, frame_fit=None):
     key = get_take(studio,take_id)
     if key["kind"]!="keyframe" or key["state"]!="accepted":
         raise ValueError("approved keyframe required")
@@ -169,9 +169,10 @@ def motion(studio, take_id, reviewed_sha, checkout, checkpoint, seed, look="neut
         if len(body["shot"]["characters"]) != 1 or speakers != set(body["shot"]["characters"]) or not narration:
             raise ValueError("lip-sync requires one visible speaker and bound narration; split complex dialogue")
         narration_sha = studio.asset(narration)["sha256"]
+    runtime = runtime_guard() if runtime_guard is not None else None
     take = reserve(studio,{"body":body,"sha256":reviewed_sha},"motion",
                    {"keyframe":take_id,"seed":seed,"look":look,"lip_sync":muse is not None,
-                    "narration":narration if muse is not None else None,"narration_sha":narration_sha})
+                    "narration":narration if muse is not None else None,"narration_sha":narration_sha,"runtime":runtime})
     try:
         with tempfile.TemporaryDirectory() as d:
             work = Path(d); raw = work/"motion.mp4"
@@ -181,6 +182,8 @@ def motion(studio, take_id, reviewed_sha, checkout, checkpoint, seed, look="neut
             if digest_file(raw)!=r["sha256"]:
                 raise ValueError("Wan output digest mismatch")
             current = raw
+            if frame_fit is not None:
+                fitted=work/"fitted.mp4";frame_fit(current,fitted,body["shot"]["duration"]);current=fitted
             if muse is not None:
                 speech = studio.asset(narration)
                 if speech["sha256"]!=narration_sha or bound_narration(studio,p,n)!=narration:
@@ -193,6 +196,10 @@ def motion(studio, take_id, reviewed_sha, checkout, checkpoint, seed, look="neut
             if look!="neutral":
                 graded = work/"graded.mp4"
                 grade(current,graded,look); current=graded
+            if frame_fit is not None:
+                final=work/"final.mp4";frame_fit(current,final,body["shot"]["duration"]);current=final
+            if runtime_guard is not None and runtime_guard()!=runtime:
+                raise ValueError("runtime changed during generation")
             diagnostics=inspect_video(current,8)
             duration=diagnostics["duration_seconds"]
             target=body["shot"]["duration"]
@@ -202,13 +209,13 @@ def motion(studio, take_id, reviewed_sha, checkout, checkpoint, seed, look="neut
                      "keyframe_sha256":asset["sha256"],"narration_sha256":narration_sha,
                      "look":look,"diagnostics":diagnostics,"planned_seconds":target,
                      "excess_seconds":round(max(0,duration-target),3),
-                     "identity_quality":"not measured","acting_quality":"not measured","lip_sync_quality":"not measured"}
+                     "identity_quality":"not measured","acting_quality":"not measured","lip_sync_quality":"not measured","runtime":runtime}
             return finish(studio,take,current,"video",receipt)
     except Exception:
         fail(studio,take)
         raise
 
-def accept(studio,take_id,reviewed_sha):
+def accept(studio,take_id,reviewed_sha, *, operator_review=None):
     take=get_take(studio,take_id)
     if take["state"]!="pending":
         raise ValueError("pending take required")
@@ -216,6 +223,9 @@ def accept(studio,take_id,reviewed_sha):
     asset=studio.asset(take["asset"])
     if asset["sha256"]!=reviewed_sha or reviewed_sha!=take["receipt"]["sha256"]:
         raise ValueError("reviewed take digest mismatch")
+    if take["request"].get("runtime") is not None:
+        from .motion_review import validate_review
+        validate_review(studio,take_id,operator_review)
     with studio.db:
         review_plan(studio,p,n,take["plan_sha"])
         if take["kind"]=="motion":
@@ -225,7 +235,9 @@ def accept(studio,take_id,reviewed_sha):
                 if bound_narration(studio,p,n)!=narrator or studio.asset(narrator)["sha256"]!=take["request"]["narration_sha"]:
                     raise ValueError("narration changed after review")
             studio.db.execute("INSERT INTO shot_media VALUES(?,?,'visual',?)",(p,n,take["asset"]))
-        changed=studio.db.execute("UPDATE cinematic_takes SET state='accepted' WHERE id=? AND state='pending'",(take_id,)).rowcount
+        receipt=take["receipt"]
+        if operator_review is not None:receipt={**receipt,"operator_review":operator_review}
+        changed=studio.db.execute("UPDATE cinematic_takes SET state='accepted',receipt=? WHERE id=? AND state='pending'",(json.dumps(receipt,sort_keys=True),take_id)).rowcount
         if changed!=1:
             raise ValueError("take state conflict")
     return get_take(studio,take_id)
