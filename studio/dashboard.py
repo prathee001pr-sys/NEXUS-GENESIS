@@ -129,6 +129,8 @@ class Handler(BaseHTTPRequestHandler):
         if u.path not in ("/api/overview","/api/project","/api/worker","/api/export","/api/feedback"):
             self.json(404,{"error":"not found"});return
         if not self.require_auth():return
+        if u.path=="/api/worker" and not u.query:
+            self.json(200,{"worker":self.server.worker.state(),"busy":self.server.worker.busy()});return
         s=ProductionStudio(self.server.root)
         try:
             if u.path=="/api/export":
@@ -136,8 +138,6 @@ class Handler(BaseHTTPRequestHandler):
                 if set(q)!={"id","name"} or any(len(x)!=1 for x in q.values()):raise ValueError("invalid export request")
                 path=ops.media_file(s,q["id"][0],q["name"][0])
                 self.stream_file(path);return
-            elif u.path=="/api/worker" and not u.query:
-                result={"worker":self.server.worker.state(),"busy":self.server.worker.busy()}
             elif u.path=="/api/feedback" and not u.query:
                 result=memory(s)
             elif u.path=="/api/overview" and not u.query:
@@ -159,6 +159,8 @@ class Handler(BaseHTTPRequestHandler):
         mime="video/mp4" if path.name=="movie.mp4" else "text/plain; charset=utf-8"
         self.send_response(206 if partial else 200)
         self.send_header("Content-Type",mime)
+        self.send_header("X-Frame-Options","DENY")
+        self.send_header("Referrer-Policy","no-referrer")
         self.send_header("Content-Length",str(end-start+1))
         self.send_header("Accept-Ranges","bytes")
         self.send_header("Content-Disposition",'inline; filename="'+path.name+'"')
