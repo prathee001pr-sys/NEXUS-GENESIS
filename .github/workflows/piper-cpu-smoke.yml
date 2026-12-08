@@ -9,7 +9,7 @@ permissions:
 jobs:
   piper-cpu:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 35
     env:
       OMP_NUM_THREADS: '2'
       MKL_NUM_THREADS: '2'
@@ -86,6 +86,44 @@ jobs:
                   'scope':'same single synthetic research voice sample, no automatic model promotion; not a human ASR benchmark'}
           (root/'comparison.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
           print(json.dumps(report,ensure_ascii=False,indent=2))
+          PY
+      - name: Verify medium model and reviewed subtitle workflow on identical Hindi sample
+        run: |
+          mkdir -p medium-weights
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 600 --max-filesize 1800000000 'https://openaipublic.azureedge.net/main/whisper/models/345ae4da62f9b3d59415adc60127b97c714f32e89e936602e85993674d08dcb1/medium.pt' -o medium-weights/medium.pt
+          echo '345ae4da62f9b3d59415adc60127b97c714f32e89e936602e85993674d08dcb1  medium-weights/medium.pt' | sha256sum -c -
+          python - <<'PY'
+          import json,time,tempfile
+          from pathlib import Path
+          from studio.production import ProductionStudio,digest_file
+          from studio.runtime import manifest,recognition_metrics
+          from studio import subtitle_review as sr
+          root=Path('audio-evidence')
+          prior=json.loads((root/'comparison.json').read_text())
+          assert prior['audio_sha256']==digest_file(root/'hindi-piper.wav')
+          weights=Path('medium-weights')
+          inventory=manifest(weights,'whisper','https://github.com/openai/whisper/tree/86098128c0b4f24f0e2aa2994de830614b474227','Official medium checkpoint; research smoke only')
+          with tempfile.TemporaryDirectory() as d:
+              studio=ProductionStudio(Path(d)/'workspace')
+              try:
+                  aid=studio.import_media(root/'hindi-piper.wav','audio')
+                  plan=sr.plan(studio,aid,weights,inventory,inventory['sha256'],'medium.pt','hi')
+                  start=time.monotonic()
+                  result=sr.transcribe(studio,weights,inventory,plan,plan['sha256'])
+                  elapsed=time.monotonic()-start
+                  cues=result['draft']['cues']
+                  text=' '.join(x['text'] for x in cues)
+                  (root/'medium-hindi.srt').write_text(result['draft']['raw'],encoding='utf-8')
+                  report={**prior,'medium':{'transcript':text,'metrics':recognition_metrics(prior['expected'],text,'hi'),'elapsed_seconds':round(elapsed,3)},'scope':'same single synthetic research voice sample; no automatic promotion or human speech benchmark'}
+                  # Only the known fixture text may be corrected automatically in this test.
+                  # Preserve real cue boundaries; use unchanged text for multi-cue outputs.
+                  corrected=[prior['expected']] if len(cues)==1 else [x['text'] for x in cues]
+                  review=sr.review_plan(studio,result['id'],'synthetic fixture only',corrected)
+                  sr.approve(studio,review,review['sha256'])
+                  report['fixture_review']=sr.export(studio,result['id'],root/'reviewed-fixture.srt')
+                  (root/'medium-comparison.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
+                  print(json.dumps(report,ensure_ascii=False,indent=2))
+              finally:studio.db.close()
           PY
       - uses: actions/upload-artifact@v4
         if: always()
