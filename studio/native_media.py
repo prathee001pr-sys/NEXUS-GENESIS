@@ -80,7 +80,7 @@ def wan_command(checkout,checkpoint,image,prompt,output,seed,python=sys.executab
     image=file_input(image)
     if not isinstance(prompt,str) or not prompt.strip() or len(prompt)>8000: raise ValueError('bounded shot prompt required')
     if type(seed) is not int or not 0<=seed<2**31: raise ValueError('explicit nonnegative seed required')
-    return [python,str(script),'--task','ti2v-5B','--size','704*1280','--ckpt_dir',str(weights),'--offload_model','True','--t5_cpu','--image',str(image),'--prompt',prompt,'--base_seed',str(seed),'--save_file',str(output)]
+    return [python,str(script),'--task','ti2v-5B','--size','704*1280','--ckpt_dir',str(weights),'--offload_model','True','--convert_model_dtype','--t5_cpu','--image',str(image),'--prompt',prompt,'--base_seed',str(seed),'--save_file',str(output)]
 
 
 def wan_video(checkout,checkpoint,image,prompt,output,seed,python=sys.executable):
