@@ -4,6 +4,8 @@ on:
     branches: [feature/native-media-engines]
     paths:
       - '.github/workflows/ollama-cpu-smoke.yml'
+      - 'studio/llm_agents.py'
+      - 'scripts/llm_agents_smoke.py'
   workflow_dispatch:
 permissions:
   contents: read
