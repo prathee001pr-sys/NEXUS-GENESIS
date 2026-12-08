@@ -56,7 +56,7 @@ jobs:
           echo 'ed3a0b6b1c0edf879ad9b11b1af5a0e6ab5db9205f891f668f8b0e6c6326e34e  base-weights/base.pt' | sha256sum -c -
           python -m studio.runtime manifest base-weights whisper 'https://github.com/openai/whisper/tree/86098128c0b4f24f0e2aa2994de830614b474227' 'Official pinned base checkpoint; MIT upstream; synthetic speech comparison only' > smoke-evidence/base-model.json
           SHA=$(python -c 'import json;print(json.load(open("smoke-evidence/base-model.json"))["sha256"])')
-          python -m studio.runtime whisper-smoke base-weights smoke-evidence/base-hindi.srt --weights base.pt --language hi --receipt smoke-evidence/base-hindi.json
+          python -m studio.runtime whisper-smoke base-weights smoke-evidence/base-model.json "$SHA" smoke-evidence/base-hindi.srt --weights base.pt --language hi --receipt smoke-evidence/base-hindi.json
           python - <<'PY'
           import json
           from pathlib import Path
