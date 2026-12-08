@@ -1,0 +1,91 @@
+import json,tempfile,unittest
+from pathlib import Path
+from unittest.mock import Mock
+from studio.production import ProductionStudio,canonical
+from studio.documentary import sha
+from studio.evolve import tables as evolve_tables
+from studio.llm_agents import plan,execute,status,selected_memory
+from studio.agents import ROLES
+
+class LLMAdvisoryTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
+        self.s=ProductionStudio(Path(self.tmp.name)/"workspace");self.addCleanup(self.s.db.close)
+        self.project=self.s.import_screenplay(json.loads((Path(__file__).parents[1]/"studio/example_screenplay.json").read_text()))
+        self.provider=Mock();self.provider.request.side_effect=self.request
+        self.digest="a"*64;self.contexts=[];self.fail_at=None
+    def request(self,path,payload=None):
+        if path=="/api/tags":return {"models":[{"name":"fixture:1","digest":self.digest}]}
+        if path=="/api/version":return {"version":"fixture"}
+        if path=="/api/chat":
+            context=json.loads(payload["messages"][1]["content"]);self.contexts.append(context)
+            if self.fail_at==len(self.contexts):raise TimeoutError("fixture")
+            choices=payload["format"]["properties"]["task_id"]["enum"]
+            return {"model":"fixture:1","done":True,"done_reason":"stop","eval_count":30,
+                    "message":{"role":"assistant","content":json.dumps({"task_id":choices[-1],"note":"Review assigned work"})}}
+        raise AssertionError(path)
+    def plan(self,ids=None):
+        return plan(self.s,self.provider,self.project,"fixture:1","mixed","square",ids)
+    def add_feedback(self,lesson="Prefer consistent lighting"):
+        b={"project":"private-id","reviewer":"private-name","run":"fixture-run","preview_sha256":"0"*64,
+           "scores":{"story":70,"visual":65,"audio":80,"continuity":60},"lesson":lesson}
+        with self.s.db:
+            evolve_tables(self.s)
+            self.s.db.execute("INSERT INTO evolve_feedback VALUES(?,?,?)",(sha(b),b["run"],canonical(b)))
+        return sha(b)
+    def test_five_role_coordination_and_unchanged_veto(self):
+        p=self.plan();r=execute(self.s,self.provider,p,p["sha256"])
+        self.assertEqual([x["role"] for x in r["steps"]],list(ROLES))
+        self.assertEqual(r["state"],"review_required")
+        self.assertFalse(r["result"]["body"]["deterministic_ready"])
+        self.assertEqual(r["steps"][3]["decision"]["task_id"],"none")
+        self.assertEqual(len(self.contexts[-1]["priorities"]),4)
+        self.assertEqual(self.s.shot_assets(self.project,1),{})
+        self.assertEqual(status(self.s,r["id"]),r)
+    def test_selected_memory_only(self):
+        k=self.add_feedback()
+        self.assertEqual(self.plan()["body"]["memory"],[])
+        p=self.plan([k]);r=execute(self.s,self.provider,p,p["sha256"])
+        self.assertEqual(r["result"]["body"]["selected_feedback"],[k])
+        for c in self.contexts:
+            self.assertEqual(c["feedback"][0]["lesson"],"Prefer consistent lighting")
+            self.assertNotIn("private-name",json.dumps(c))
+            self.assertNotIn("private-id",json.dumps(c))
+    def test_invalid_feedback(self):
+        with self.assertRaisesRegex(ValueError,"unknown feedback"):self.plan(["b"*64])
+        k=self.add_feedback()
+        with self.assertRaises(ValueError):self.plan([k,k])
+    def test_no_approval_no_inference(self):
+        p=self.plan()
+        with self.assertRaisesRegex(ValueError,"approval mismatch"):execute(self.s,self.provider,p,"0"*64)
+        self.assertEqual(self.contexts,[])
+    def test_changed_model_no_inference(self):
+        p=self.plan();self.digest="b"*64
+        with self.assertRaisesRegex(ValueError,"context changed"):execute(self.s,self.provider,p,p["sha256"])
+        self.assertEqual(self.contexts,[])
+    def test_invalid_task_rejected(self):
+        p=self.plan();orig=self.request
+        def invalid(path,payload=None):
+            r=orig(path,payload)
+            if path=="/api/chat":r["message"]["content"]='{"task_id":"execute_shell","note":"bad"}'
+            return r
+        self.provider.request.side_effect=invalid
+        with self.assertRaisesRegex(ValueError,"assigned task scope"):execute(self.s,self.provider,p,p["sha256"])
+        self.assertEqual(status(self.s,p["sha256"])["state"],"needs_review")
+    def test_timeout_persistent_partial_no_retry(self):
+        p=self.plan();self.fail_at=3
+        with self.assertRaises(TimeoutError):execute(self.s,self.provider,p,p["sha256"])
+        r=status(self.s,p["sha256"])
+        self.assertEqual(r["state"],"needs_review");self.assertEqual(len(r["steps"]),2)
+        with self.assertRaisesRegex(ValueError,"already recorded"):execute(self.s,self.provider,p,p["sha256"])
+        self.assertEqual(len(self.contexts),3)
+    def test_memory_changed_blocks_execution(self):
+        k=self.add_feedback();p=self.plan([k])
+        with self.s.db:self.s.db.execute("UPDATE evolve_feedback SET body='{}' WHERE id=?",(k,))
+        with self.assertRaisesRegex(ValueError,"feedback integrity"):execute(self.s,self.provider,p,p["sha256"])
+        self.assertEqual(self.contexts,[])
+    def test_tampered_step_rejected(self):
+        p=self.plan();execute(self.s,self.provider,p,p["sha256"])
+        with self.s.db:self.s.db.execute("UPDATE llm_advice_steps SET payload='{}' WHERE run=? AND role='director'",(p["sha256"],))
+        with self.assertRaisesRegex(ValueError,"step integrity"):status(self.s,p["sha256"])
+if __name__=="__main__":unittest.main()
