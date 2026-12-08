@@ -80,7 +80,7 @@ def synthesize(text, voice, output):
             raise ValueError('Piper synthesis requires reviewed adjacent .onnx.json config')
         exe=shutil.which('piper')
         if not exe: raise RuntimeError('install a compatible Piper CLI in a separate environment')
-        cmd=[exe,'--model',v['model'],'--config',v['config'],'--speaker',str(v['speaker']),'--length_scale',str(v['length_scale']),'--output_file',str(output)]
+        cmd=[exe,'--model',v['model'],'--config',v['config'],'--speaker',str(v['speaker']),'--length_scale',str(v['length_scale']),'--volume','0.9','--output_file',str(output)]
     subprocess.run(cmd,input=text+'\n',encoding='utf-8',check=True,timeout=120,shell=False)
     profile(v)  # Recheck reviewed weights/config after synthesis.
     probe(output,'audio')
