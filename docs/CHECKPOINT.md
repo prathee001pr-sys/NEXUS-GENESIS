@@ -1,5 +1,7 @@
-# NEXUS GENESIS Batch 07 checkpoint
+# NEXUS GENESIS Batch 08 checkpoint
 
-Parent GitHub commit: fade85f220df31bf0f24a6f4332f110570f54cda (Batch 06; 88-test hosted regression and basic secret check green). Cumulative Batch 01–07. Batch 07 adds offline Hindi voice production, reviewed speaker assignment and timing, local Piper model/config digest verification, narration receipt and common engine dispatch. 101 local regression tests passed, including real eSpeak Hindi audio. CI configuration requires 101+ tests, no skips, FFmpeg and eSpeak NG. No mandatory paid API. No changes to Trading TITAN. No main merge.
+Parent: b0f96e51912581549c4fc0b82a278a2aec8098e7 (Batch 07, 101 tests, all three hosted Python versions and basic secret check green).
 
-Limitations: Piper inference, natural/emotional acting, GPU cinematic generation, OpenMontage runtime and automatic documentary research remain pending. Hosted Batch 07 status must be checked at its exact commit. Preserve this source and resume toward cinematic character/acting workflows in Batch 08.
+Batch 08 adds studio/cinematic.py, tests/test_cinematic.py, and reviewed continuity plan, FLUX keyframe, Wan motion, optional single-speaker MuseTalk, fixed FFmpeg looks and OpenCV diagnostics. New test count target 111 with no skips. See hosted workflow at the exact final commit for actual results. Existing SOURCE_SHA256.json is the previous Batch 07 local package snapshot, not a current Batch 08 checksum manifest. Git commits provide the authoritative cumulative source revision for this batch.
+
+No changes to Trading TITAN, no main merge, no mandatory paid API. Actual FLUX/Wan/MuseTalk generation, actor identity and acting quality, fantasy effects generation, model weight acquisition and natural voice remain unverified. OpenMontage runtime remains pending. Resume from this branch, preserve existing project assets and complete real model testing before claiming production readiness.
