@@ -20,7 +20,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng
       - run: python -m pip install 'opencv-python-headless>=4.10,<5' 'numpy>=1.26,<3' 'Pillow>=10,<13'
       - run: python -c 'import cv2, numpy, PIL'
       - run: ffmpeg -version && ffprobe -version && git --version
@@ -29,7 +29,7 @@ jobs:
           python - <<'PYTEST'
           import unittest
           result=unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.discover('tests'))
-          raise SystemExit(not (result.wasSuccessful() and not result.skipped and result.testsRun >= 88))
+          raise SystemExit(not (result.wasSuccessful() and not result.skipped and result.testsRun >= 101))
           PYTEST
   basic-secret-check:
     runs-on: ubuntu-latest

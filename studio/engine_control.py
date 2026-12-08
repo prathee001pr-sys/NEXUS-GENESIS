@@ -10,9 +10,14 @@ from .documentary import sha
 from .native_attach import normalize_shot, wan_shot
 from .creative_attach import lip_shot, render_shot, generate_reference
 from .assembly import render
+from .voice import attach_voice
+
+def voice_operation(studio,project,number,voices_json,reviewed_sha):
+    return attach_voice(studio,project,number,json.loads(voices_json),reviewed_sha)
 
 # No dynamic import of provider names from user input or arbitrary command execution.
 OPERATIONS={
+    'voice':(voice_operation,('project','number','voices_json','reviewed_sha')),
     'normalize':(normalize_shot,('project','number','role','source')),
     'wan-shot':(wan_shot,('project','number','checkout','checkpoint','reference','seed')),
     'lip-shot':(lip_shot,('project','number','checkout','video_asset','audio_asset')),
@@ -38,6 +43,7 @@ def inventory():
         'PaddleOCR':{'module_detected':module('paddleocr'),'integration':'native interface tested'},
         'OpenMontage':{'integration':'reviewed architecture reference only; no execution'}},
         'readiness':'detection is not model readiness; no automatic install or external fallback',
+        'voice_engines':{'eSpeak':{'binary_detected':cli('espeak-ng') or cli('espeak'),'integration':'real Hindi speech execution tested'},'Piper':{'binary_detected':cli('piper'),'integration':'local-model profile validation; inference unverified'}},
         'operations':{k:list(v[1]) for k,v in OPERATIONS.items()}}
 
 
