@@ -1,7 +1,7 @@
-# NEXUS GENESIS Batch 08 checkpoint
+# NEXUS GENESIS Batch 09 checkpoint
 
-Parent: b0f96e51912581549c4fc0b82a278a2aec8098e7 (Batch 07, 101 tests, all three hosted Python versions and basic secret check green).
+Parent: 316d177328d861c2f4abbea3a3d4d2f6b3f58b63 (Batch 08, 111 tests and all three hosted Python CI jobs plus basic secret check green).
 
-Batch 08 adds studio/cinematic.py, tests/test_cinematic.py, and reviewed continuity plan, FLUX keyframe, Wan motion, optional single-speaker MuseTalk, fixed FFmpeg looks and OpenCV diagnostics. New test count target 111 with no skips. See hosted workflow at the exact final commit for actual results. Existing SOURCE_SHA256.json is the previous Batch 07 local package snapshot, not a current Batch 08 checksum manifest. Git commits provide the authoritative cumulative source revision for this batch.
+Batch 09 adds a review-gated movie export module and per-shot content-addressed FFmpeg segment cache with SHA-256 verification. It checks ordered frame timeline, dialogue/narration requirements, visual delivery policy and documentary reviews. Outputs are a reviewable MP4/SRT/receipt package (plus documentary credits). Reuse verified completed segments after interrupted concatenation. Final operator approval is separate. CI requires at least 120 tests with no skips; use the hosted workflow for actual results.
 
-No changes to Trading TITAN, no main merge, no mandatory paid API. Actual FLUX/Wan/MuseTalk generation, actor identity and acting quality, fantasy effects generation, model weight acquisition and natural voice remain unverified. OpenMontage runtime remains pending. Resume from this branch, preserve existing project assets and complete real model testing before claiming production readiness.
+No changes to trading TITAN or main. Existing SOURCE_SHA256.json is the Batch 07 package snapshot, not the current source inventory. The exact Git commit is authoritative. No actual AI inference or autonomous generation claimed. Long-duration, multi-speaker, natural acting, full model installation, OpenMontage runtime, and professional quality validation remain pending. Cache is local, not a distributed lock or security boundary; trusted workspace required. Resume toward documentary retrieval and evidence-based research.
