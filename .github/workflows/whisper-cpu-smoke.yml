@@ -10,7 +10,7 @@ permissions:
 jobs:
   whisper-cpu:
     runs-on: ubuntu-latest
-    timeout-minutes: 18
+    timeout-minutes: 24
     env:
       OMP_NUM_THREADS: '2'
       MKL_NUM_THREADS: '2'
@@ -47,6 +47,27 @@ jobs:
           cat smoke-evidence/english.json
           python -m studio.runtime whisper-smoke smoke-weights smoke-evidence/model.json "$SHA" smoke-evidence/hindi.srt --language hi --receipt smoke-evidence/hindi.json
           cat smoke-evidence/hindi.json
+      - name: Compare official multilingual base on identical Hindi phrase
+        run: |
+          mkdir -p base-weights
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 300 --max-filesize 200000000 \
+            'https://openaipublic.azureedge.net/main/whisper/models/ed3a0b6b1c0edf879ad9b11b1af5a0e6ab5db9205f891f668f8b0e6c6326e34e/base.pt' \
+            -o base-weights/base.pt
+          echo 'ed3a0b6b1c0edf879ad9b11b1af5a0e6ab5db9205f891f668f8b0e6c6326e34e  base-weights/base.pt' | sha256sum -c -
+          python -m studio.runtime manifest base-weights whisper 'https://github.com/openai/whisper/tree/86098128c0b4f24f0e2aa2994de830614b474227' 'Official pinned base checkpoint; MIT upstream; synthetic speech comparison only' > smoke-evidence/base-model.json
+          SHA=$(python -c 'import json;print(json.load(open("smoke-evidence/base-model.json"))["sha256"])')
+          python -m studio.runtime whisper-smoke base-weights smoke-evidence/base-hindi.srt --weights base.pt --language hi --receipt smoke-evidence/base-hindi.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          tiny=json.loads(Path('smoke-evidence/hindi.json').read_text())
+          base=json.loads(Path('smoke-evidence/base-hindi.json').read_text())
+          if tiny['expected'] != base['expected']:
+              raise ValueError('different comparison reference')
+          r={'tiny':tiny['metrics'],'base':base['metrics'],'scope':'one synthetic Hindi phrase; no model promotion','hindi_readiness_certified':False}
+          Path('smoke-evidence/comparison.json').write_text(json.dumps(r,indent=2))
+          print(json.dumps(r,indent=2))
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
