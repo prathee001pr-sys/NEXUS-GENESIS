@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 from pathlib import Path
 
 from .documentary import sha
@@ -111,6 +112,27 @@ def check_srt(path):
     if not lines or not any(re.search(r"\w",line) for line in lines):raise ValueError("empty smoke transcript")
     return " ".join(lines)
 
+def normalized_words(value):
+    # Keep combining marks (including Devanagari vowel signs); strip punctuation.
+    value=unicodedata.normalize("NFC",value).casefold()
+    return "".join(c if unicodedata.category(c)[0] in ("L","M","N") else " " for c in value).split()
+
+def recognition_metrics(expected,transcript,language):
+    a,b=normalized_words(expected),normalized_words(transcript)
+    if not a or len(a)>1000 or len(b)>2000:raise ValueError("bounded recognition reference required")
+    row=list(range(len(b)+1))
+    for i,x in enumerate(a,1):
+        nxt=[i]
+        for j,y in enumerate(b,1):nxt.append(min(row[j]+1,nxt[-1]+1,row[j-1]+(x!=y)))
+        row=nxt
+    errors=row[-1];wer=errors/len(a)
+    letters=[c for c in transcript if unicodedata.category(c).startswith("L")]
+    devanagari=sum("\u0900"<=c<="\u097f" for c in letters)/max(1,len(letters))
+    script_pass=language!="hi" or devanagari>=.8
+    return {"word_error_rate":round(wer,4),"word_errors":errors,"reference_words":len(a),
+            "devanagari_letter_fraction":round(devanagari,4),"script_pass":script_pass,
+            "sample_quality_pass":wer<=.25 and script_pass,"scope":"one synthetic phrase only; not general accuracy"}
+
 def whisper_smoke(root,record,reviewed_sha,weights,output,language="en"):
     b=verify_manifest(root,record,reviewed_sha,"whisper")
     model=model_file(root,b,weights)
@@ -129,6 +151,7 @@ def whisper_smoke(root,record,reviewed_sha,weights,output,language="en"):
     return {"engine":"Whisper","execution":"real adapter invocation","device":"cpu","manifest_sha256":reviewed_sha,
             "model_sha256":b["files"][weights]["sha256"],"output_sha256":digest_file(dest),"language":language,
             "expected":phrase,"transcript":transcript,"elapsed_seconds":round(time.monotonic()-start,3),
+            "metrics":recognition_metrics(phrase,transcript,language),
             "quality":"nonempty timed transcript; recognition accuracy not certified"}
 
 def flux_smoke(root,record,reviewed_sha,output,seed=7):
