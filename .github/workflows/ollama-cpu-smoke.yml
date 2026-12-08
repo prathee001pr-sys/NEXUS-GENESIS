@@ -10,7 +10,7 @@ permissions:
 jobs:
   ollama-cpu:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 24
     env:
       OLLAMA_HOST: '127.0.0.1:11434'
       OLLAMA_NO_CLOUD: '1'
@@ -50,6 +50,13 @@ jobs:
       - name: Generate actual reviewed structured screenplay
         run: |
           python -m studio.local_llm smoke qwen2.5:1.5b llm-evidence/draft.json
+      - name: Actual five-role coordination with synthetic EVOLVE feedback
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg espeak-ng
+          python -m pip install -r requirements-core.txt
+          python -m pip check
+          python -m scripts.llm_agents_smoke qwen2.5:1.5b llm-evidence/agent-advice.json
       - name: Stop server
         if: always()
         run: |
