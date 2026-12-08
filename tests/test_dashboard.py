@@ -2,6 +2,10 @@ import http.client
 import json
 import tempfile
 import threading
+import io
+import time
+from PIL import Image
+from unittest.mock import patch
 import unittest
 from pathlib import Path
 from studio.dashboard import DashboardServer
@@ -17,6 +21,7 @@ class DashboardTests(unittest.TestCase):
         self.script=json.loads((Path(__file__).parents[1]/"studio/example_screenplay.json").read_text())
     def close_server(self):
         self.server.shutdown();self.server.server_close();self.thread.join()
+        if self.server.worker.thread:self.server.worker.thread.join(timeout=60)
     def req(self,path,body=None,headers=None):
         h={}
         if self.cookie:h["Cookie"]=self.cookie
@@ -79,4 +84,100 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(self.req("/api/logout",{})[0],200)
         self.cookie=old;self.assertEqual(self.req("/api/overview")[0],401)
         self.login();self.assertNotEqual(self.cookie,old)
+    def raw_upload(self,p,n,role="visual",ext=".png",data=None,headers=None):
+        if data is None:
+            b=io.BytesIO();Image.new("RGB",(64,64),"blue").save(b,format="PNG");data=b.getvalue()
+        h={"Origin":self.server.origin,"Content-Type":"application/octet-stream"}
+        if self.cookie:h["Cookie"]=self.cookie
+        h.update(headers or {})
+        conn=http.client.HTTPConnection("127.0.0.1",self.server.server_port,timeout=10)
+        try:
+            conn.request("POST",f"/api/upload?project={p}&number={n}&role={role}&ext={ext}",body=data,headers=h)
+            r=conn.getresponse();return r.status,json.loads(r.read())
+        finally:conn.close()
+    def ready_run(self):
+        for shot in self.script["shots"]:shot["duration"]=.4;shot["dialogue"]=[]
+        self.login();p=self.import_project()
+        for n in (1,2):self.assertEqual(self.raw_upload(p,n)[0],200)
+        status,_,raw=self.req("/api/register",{"project":p,"policy":"mixed","aspect":"square"})
+        self.assertEqual(status,200);r=json.loads(raw);self.assertEqual(r["state"],"awaiting_approval");return p,r["id"]
+    def wait_worker(self):
+        deadline=time.monotonic()+45
+        while time.monotonic()<deadline:
+            status,_,raw=self.req("/api/worker");self.assertEqual(status,200)
+            w=json.loads(raw)
+            if not w["busy"]:return w["worker"]
+            time.sleep(.1)
+        self.fail("worker did not complete")
+    def test_upload_auth_and_origin(self):
+        self.assertEqual(self.raw_upload("a"*32,1)[0],401)
+        self.login();p=self.import_project()
+        self.assertEqual(self.raw_upload(p,1,headers={"Origin":"https://other.example"})[0],403)
+        self.assertEqual(self.raw_upload(p,1,ext=".html")[0],400)
+        self.assertEqual(self.raw_upload(p,999)[0],400)
+    def test_upload_empty_slot_and_no_overwrite(self):
+        self.login();p=self.import_project()
+        status,asset=self.raw_upload(p,1);self.assertEqual(status,200)
+        self.assertEqual(self.raw_upload(p,1)[0],400)
+        status,_,raw=self.req("/api/project?id="+p);self.assertEqual(status,200)
+        self.assertEqual(json.loads(raw)["media"][0]["roles"]["visual"]["sha256"],asset["sha256"])
+    def test_invalid_media_type_and_size(self):
+        self.login();p=self.import_project()
+        self.assertEqual(self.raw_upload(p,1,role="narration")[0],400)
+        self.assertEqual(self.raw_upload(p,1,data=b"not a PNG")[0],400)
+        self.assertEqual(self.raw_upload(p,1,data=b"")[0],400)
+    def test_render_digest_and_blocked_plan(self):
+        self.login();p=self.import_project()
+        _,_,raw=self.req("/api/register",{"project":p,"policy":"mixed","aspect":"square"})
+        key=json.loads(raw)["id"]
+        self.assertEqual(self.req("/api/render",{"id":key,"sha256":key})[0],400)
+        self.assertEqual(self.req("/api/render",{"id":key,"sha256":"0"*64})[0],400)
+        self.assertEqual(self.req("/api/export?id="+key+"&name=movie.mp4")[0],400)
+    def test_real_upload_render_stream_release_feedback(self):
+        p,key=self.ready_run()
+        self.assertEqual(self.req("/api/render",{"id":key,"sha256":key})[0],200)
+        self.assertEqual(self.wait_worker()["state"],"completed")
+        _,_,raw=self.req("/api/project?id="+p);r=json.loads(raw)["runs"][0]
+        self.assertEqual(r["state"],"preview_review")
+        url="/api/export?id="+key+"&name=movie.mp4"
+        status,h,body=self.req(url,headers={"Range":"bytes=0-31"})
+        self.assertEqual(status,206);self.assertEqual(len(body),32);self.assertIn("bytes 0-31/",h["Content-Range"])
+        self.assertIn(b"ftyp",body);self.assertEqual(h["Cache-Control"],"no-store")
+        self.assertEqual(self.req(url,headers={"Range":"bytes=999999999-"})[0],416)
+        self.assertEqual(self.req("/api/finalize",{"id":key,"sha256":"0"*64,"reviewer":"fixture"})[0],400)
+        self.assertEqual(self.req("/api/finalize",{"id":key,"sha256":r["quality"]["sha256"],"reviewer":"fixture"})[0],200)
+        b={"run":key,"reviewer":"fixture","scores":{"story":50,"visual":50,"audio":50,"continuity":50},"lesson":"Synthetic test only"}
+        status,_,raw=self.req("/api/feedback-plan",b);self.assertEqual(status,200)
+        self.assertEqual(self.req("/api/feedback-record",{**b,"sha256":json.loads(raw)["sha256"]})[0],200)
+        _,_,raw=self.req("/api/feedback");self.assertEqual(len(json.loads(raw)["entries"]),1)
+        self.assertEqual(self.req("/api/export?id="+key+"&name=../studio.sqlite3")[0],400)
+        self.cookie=None;self.assertEqual(self.req(url)[0],401)
+    def test_busy_worker_rejects_write(self):
+        self.login()
+        entered=threading.Event();leave=threading.Event()
+        def work(studio):entered.set();leave.wait(5)
+        self.server.worker.start("fixture","a"*64,work)
+        try:
+            self.assertTrue(entered.wait(3))
+            self.assertEqual(self.req("/api/import",{"screenplay":self.script,"mode":"drama"})[0],409)
+            self.assertEqual(self.req("/api/worker")[0],200)
+        finally:leave.set()
+        self.assertEqual(self.wait_worker()["state"],"completed")
+    def test_advice_plan_and_approval_boundary(self):
+        self.login();p=self.import_project()
+        from unittest.mock import Mock
+        provider=Mock()
+        def request(path,payload=None):
+            if path=="/api/tags":return {"models":[{"name":"fixture:1","digest":"a"*64}]}
+            if path=="/api/version":return {"version":"fixture"}
+            return {"model":"fixture:1","done":True,"done_reason":"stop","eval_count":10,"message":{"role":"assistant","content":'{"task_id":"none","note":"Fixture only"}'}}
+        provider.request.side_effect=request
+        with patch("studio.dashboard_ops.Ollama",return_value=provider):
+            status,_,raw=self.req("/api/advice-plan",{"project":p,"model":"fixture:1","policy":"motion","aspect":"vertical","feedback":[]})
+            self.assertEqual(status,200);record=json.loads(raw)
+            self.assertEqual(self.req("/api/advice-start",{"record":record,"sha256":"0"*64})[0],400)
+            self.assertEqual(self.req("/api/advice-start",{"record":record,"sha256":record["sha256"]})[0],200)
+            self.assertEqual(self.wait_worker()["state"],"completed")
+        _,_,raw=self.req("/api/project?id="+p)
+        self.assertEqual(len(json.loads(raw)["advice"][0]["steps"]),5)
 if __name__=="__main__":unittest.main()
