@@ -154,7 +154,8 @@ def main():
     a=sub.add_parser("manifest");a.add_argument("root");a.add_argument("engine",choices=sorted(ENGINES));a.add_argument("source");a.add_argument("license_note")
     for cmd in ("verify","whisper-smoke","flux-smoke"):
         a=sub.add_parser(cmd);a.add_argument("root");a.add_argument("manifest_json");a.add_argument("sha256")
-        if cmd!="verify":a.add_argument("output")
+        if cmd!="verify":
+            a.add_argument("output");a.add_argument("--receipt")
         if cmd=="whisper-smoke":a.add_argument("--weights",default="tiny.pt");a.add_argument("--language",choices=["en","hi"],default="en")
         if cmd=="flux-smoke":a.add_argument("--seed",type=int,default=7)
     x=p.parse_args()
@@ -165,5 +166,8 @@ def main():
         if x.cmd=="verify":verify_manifest(x.root,record,x.sha256);r={"status":"inventory_verified","sha256":x.sha256}
         elif x.cmd=="whisper-smoke":r=whisper_smoke(x.root,record,x.sha256,x.weights,x.output,x.language)
         else:r=flux_smoke(x.root,record,x.sha256,x.output,x.seed)
-    print(json.dumps(r,ensure_ascii=False,indent=2))
+    serialized=json.dumps(r,ensure_ascii=False,indent=2)
+    if getattr(x,"receipt",None):
+        with new_output(x.receipt,".json").open("x",encoding="utf-8") as handle:handle.write(serialized+"\n")
+    print(serialized)
 if __name__=="__main__":main()
