@@ -3,7 +3,7 @@
 Preserves model output and cue timing; corrections require explicit review.
 Independent SRT export, not a replacement of the screenplay or movie package.
 """
-import argparse,json,math,re,tempfile
+import argparse,hashlib,json,math,re,tempfile
 from pathlib import Path
 from .production import ProductionStudio,canonical,digest_file
 from .documentary import sha
@@ -68,7 +68,7 @@ def transcribe(s,root,manifest,record,approved):
             out=Path(d)/"draft.srt"
             whisper_subtitles(a["path"],Path(root)/b["weights"],out,b["language"])
             if out.stat().st_size>2_000_000:raise ValueError("subtitle output too large")
-            raw=out.read_text(encoding="utf-8")
+            raw=out.read_bytes().decode("utf-8")
             cues=parse_srt(raw,b["duration_ms"])
             body={"plan":record,"raw_sha256":digest_file(out),"raw":raw,"cues":cues}
         if plan(*args)!=record:raise ValueError("transcription input changed during inference")
@@ -87,7 +87,7 @@ def status(s,key):
     data=json.loads(row[0]);state=row[1]
     if state in ("pending","accepted"):
         body=data["payload"]
-        if sha(body)!=data["sha256"] or parse_srt(body["raw"],body["plan"]["body"]["duration_ms"])!=body["cues"]:
+        if sha(body)!=data["sha256"] or hashlib.sha256(body["raw"].encode("utf-8")).hexdigest()!=body["raw_sha256"] or parse_srt(body["raw"],body["plan"]["body"]["duration_ms"])!=body["cues"]:
             raise ValueError("subtitle evidence integrity mismatch")
         record=body["plan"]
     else:body=None;record=data["plan"]
