@@ -9,7 +9,7 @@ permissions:
 jobs:
   piper-cpu:
     runs-on: ubuntu-latest
-    timeout-minutes: 24
+    timeout-minutes: 30
     env:
       OMP_NUM_THREADS: '2'
       MKL_NUM_THREADS: '2'
@@ -64,6 +64,27 @@ jobs:
           actual=check_srt(root/'hindi.srt')
           report={'expected':expected,'transcript':actual,'metrics':recognition_metrics(expected,actual,'hi'),'scope':'one synthetic phrase, different TTS input from Batch 17; not representative human ASR benchmark'}
           (root/'recognition.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
+          print(json.dumps(report,ensure_ascii=False,indent=2))
+          PY
+      - name: Compare official multilingual Whisper small on identical audio
+        run: |
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 420 --max-filesize 600000000 'https://openaipublic.azureedge.net/main/whisper/models/9ecf779972d90ba49c06d968637d720dd632c55bbf19d441fb42bf17a411e794/small.pt' -o asr-weights/small.pt
+          echo '9ecf779972d90ba49c06d968637d720dd632c55bbf19d441fb42bf17a411e794  asr-weights/small.pt' | sha256sum -c -
+          python - <<'PY'
+          import json,time
+          from pathlib import Path
+          from studio.native_media import whisper_subtitles
+          from studio.runtime import recognition_metrics,check_srt
+          from studio.production import digest_file
+          root=Path('audio-evidence')
+          prior=json.loads((root/'recognition.json').read_text())
+          start=time.monotonic()
+          whisper_subtitles(root/'hindi-piper.wav',Path('asr-weights/small.pt'),root/'small-hindi.srt','hi')
+          actual=check_srt(root/'small-hindi.srt')
+          report={'expected':prior['expected'],'audio_sha256':digest_file(root/'hindi-piper.wav'),'base':{'transcript':prior['transcript'],'metrics':prior['metrics']},
+                  'small':{'transcript':actual,'metrics':recognition_metrics(prior['expected'],actual,'hi'),'elapsed_seconds':round(time.monotonic()-start,3)},
+                  'scope':'same single synthetic research voice sample, no automatic model promotion; not a human ASR benchmark'}
+          (root/'comparison.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
           print(json.dumps(report,ensure_ascii=False,indent=2))
           PY
       - uses: actions/upload-artifact@v4
