@@ -31,7 +31,7 @@ def render(studio,p,out,aspect='vertical',*,cache=None):
             d=round(shot['duration']*25)/25; assets=studio.shot_assets(p,shot['number']); v=assets['visual']; path=str(v['path']); args=['-filter_complex_threads','1']
             dest=work/f'shot_{index:05}.mp4'
             if cache is not None:
-                inputs={'schema':1,'ffmpeg':ffmpeg_version,'width':w,'height':h,'frames':round(d*25),'assets':{r:{'sha256':a['sha256'],'kind':a['kind']} for r,a in sorted(assets.items())}}
+                inputs={'schema':2,'ffmpeg':ffmpeg_version,'width':w,'height':h,'frames':round(d*25),'assets':{r:{'sha256':a['sha256'],'kind':a['kind']} for r,a in sorted(assets.items())}}
                 key=hashlib.sha256(json.dumps(inputs,sort_keys=True,separators=(',',':')).encode()).hexdigest()
                 entry=cache/key
                 if entry.exists() or entry.is_symlink():
@@ -49,7 +49,11 @@ def render(studio,p,out,aspect='vertical',*,cache=None):
             if not audio:
                 args+=['-f','lavfi','-i','anullsrc=r=48000:cl=stereo'];filters.append(f'[{k}:a]atrim=duration={d},asetpts=PTS-STARTPTS[a]')
             elif len(audio)==1: filters.append(f'[{audio[0]}]alimiter=limit=0.95[a]')
-            else: filters.append(''.join(f'[{a}]' for a in audio)+f'amix=inputs={len(audio)}:duration=longest:normalize=0,alimiter=limit=0.95[a]')
+            else:
+                # Keep the dialogue foreground and duck the music bed using its speech signal.
+                filters.append(f'[{audio[0]}]asplit=2[voice][side]')
+                filters.append(f'[{audio[1]}][side]sidechaincompress=threshold=0.025:ratio=6:attack=15:release=250[ducked]')
+                filters.append('[voice][ducked]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.95:level=0:latency=1[a]')
             run(args+['-filter_complex',';'.join(filters),'-map','[v]','-map','[a]','-t',str(d),'-c:v','libx264','-threads','2','-preset','veryfast','-crf','20','-c:a','aac','-ar','48000','-ac','2','-video_track_timescale','25000',str(dest)])
             if cache is not None:
                 if {r:a['sha256'] for r,a in studio.shot_assets(p,shot['number']).items()}!={r:a['sha256'] for r,a in assets.items()}: raise ValueError('shot inputs changed during render')
