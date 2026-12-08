@@ -53,7 +53,19 @@ class ProductionStudio(Studio):
         if dest.is_symlink():raise ValueError('invalid media directory')
         tmp=dest/(uuid.uuid4().hex+ext)
         try:
-            shutil.copyfile(source,tmp); sha=digest_file(tmp); meta=probe(tmp)
+            shutil.copyfile(source,tmp)
+            if kind=='image':
+                from PIL import Image
+                formats={'.png':'PNG','.jpg':'JPEG','.jpeg':'JPEG','.webp':'WEBP'}
+                try:
+                    with Image.open(tmp) as image:
+                        if image.format!=formats[ext] or image.width*image.height>40000000 or getattr(image,'n_frames',1)!=1:
+                            raise ValueError('unsupported image format, size or animation')
+                        image.verify()
+                    with Image.open(tmp) as image:image.load()
+                except (OSError,Image.DecompressionBombError) as exc:
+                    raise ValueError('invalid image data') from exc
+            sha=digest_file(tmp); meta=probe(tmp)
             streams=meta.get('streams',[]); vids=[s for s in streams if s.get('codec_type')=='video']; auds=[s for s in streams if s.get('codec_type')=='audio']
             if kind=='image' and (not vids or auds or vids[0].get('codec_name') not in ('png','mjpeg','webp')): raise ValueError('not supported image media')
             if kind=='video' and not vids: raise ValueError('no video stream')
