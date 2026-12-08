@@ -72,6 +72,13 @@ class HTTPIntegration(unittest.TestCase):
         j=self.submit();r=self.s.receive(j,self.c,'2',0,'image');self.assertEqual(self.s.job(j)['state'],'accepted');self.assertEqual(self.s.shot_assets(self.p,1)['visual']['sha256'],r['asset_sha']);self.assertEqual(json.loads(self.s.db.execute('select receipt from direct_receipts where job=?',(j,)).fetchone()[0]),r)
         self.assertIn(('GET','/view?filename=generated.png&subfolder=episode%2Fone&type=output'),self.calls)
         with self.assertRaises(ValueError):self.s.receive(j,self.c,'2',0,'image')
+    def test_existing_visual_preserved(self):
+        aid=self.s.import_media(self.image,'image');self.s.bind(self.p,1,'visual',aid)
+        j=self.submit()
+        with self.assertRaisesRegex(ValueError,'occupied'):self.s.receive(j,self.c,'2',0,'image')
+        self.assertEqual(self.s.job(j)['state'],'remote_completed')
+        self.assertEqual(self.s.shot_assets(self.p,1)['visual']['sha256'],self.s.asset(aid)['sha256'])
+        self.assertIsNone(self.s.db.execute('SELECT 1 FROM job_results WHERE job=?',(j,)).fetchone())
     def test_preflight_no_submit(self):
         j=self.queue()
         with self.assertRaises(ValueError):self.s.checked_submit(j,self.c,['Save'])
