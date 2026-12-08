@@ -103,6 +103,7 @@ def media_file(s,key,name):
 
 def byte_range(value,length):
     if not value:return 0,length-1,False
+    if length<=0 or len(value)>128:raise ValueError("unsatisfiable range")
     m=re.fullmatch(r"bytes=(\d*)-(\d*)",value)
     if not m or not any(m.groups()):raise ValueError("invalid range")
     a,b=m.groups()
