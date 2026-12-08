@@ -5,6 +5,7 @@ import io
 import json
 import re
 import secrets
+import sqlite3
 from http.cookies import SimpleCookie
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
@@ -15,6 +16,7 @@ from .production import ProductionStudio
 from .agents import register, report, status as agent_status, tables as agent_tables
 from .evolve import profile, memory
 from .engine_control import inventory
+from . import dashboard_ops as ops, agents, llm_agents, evolve
 
 STATIC=Path(__file__).with_name("web")
 MAX_BODY=2*1024*1024
@@ -38,12 +40,19 @@ def project_detail(s,p):
     for key,raw in s.db.execute("SELECT id,report FROM agent_runs ORDER BY rowid DESC"):
         if json.loads(raw).get("project")==p:
             item=agent_status(s,key)
-            runs.append({"id":key,"state":item["state"]})
+            runs.append({"id":key,"state":item["state"],"quality":item["quality"],"policy":item["body"]["policy"],"aspect":item["body"]["aspect"]})
             if len(runs)>=20:break
+    llm_agents.tables(s)
+    advice=[]
+    for key,raw in s.db.execute("SELECT id,plan FROM llm_advice_runs ORDER BY rowid DESC"):
+        if json.loads(raw).get("project")==p:
+            item=llm_agents.status(s,key);advice.append({"id":key,"state":item["state"],"steps":item["steps"]})
+            if len(advice)>=10:break
     structured=s.db.execute("SELECT 1 FROM screenplays WHERE project=?",(p,)).fetchone()
     return {"id":p,"title":plan["title"],"mode":plan["mode"],
             "shots":[{"number":x["number"],"duration":x["duration"]} for x in plan["scenes"]],
-            "characters":len(plan["characters"]),"structured":bool(structured),"runs":runs,
+            "characters":len(plan["characters"]),"structured":bool(structured),"runs":runs,"advice":advice,
+            "media":[{"number":x["number"],"roles":{k:{"kind":v["kind"],"sha256":v["sha256"]} for k,v in s.shot_assets(p,x["number"]).items()}} for x in plan["scenes"]],
             "quality":s.quality(p),"handoff":report(s,p,"mixed","vertical") if structured else None}
 
 class DashboardServer(HTTPServer):
@@ -52,6 +61,7 @@ class DashboardServer(HTTPServer):
         self.access_code=access_code or secrets.token_urlsafe(24)
         if not isinstance(self.access_code,str) or len(self.access_code)<24:raise ValueError("strong access code required")
         self.session=secrets.token_urlsafe(32)
+        self.worker=ops.Worker(self.root)
         super().__init__(("127.0.0.1",port),Handler)
         self.host="127.0.0.1:"+str(self.server_port)
         self.origin="http://"+self.host
@@ -70,7 +80,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options","nosniff")
         self.send_header("X-Frame-Options","DENY")
         self.send_header("Referrer-Policy","no-referrer")
-        self.send_header("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+        self.send_header("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
         if cookie:self.send_header("Set-Cookie",cookie)
         self.end_headers()
         self.wfile.write(data)
@@ -115,12 +125,21 @@ class Handler(BaseHTTPRequestHandler):
             name,mime=assets[u.path];self.send(200,(STATIC/name).read_bytes(),mime);return
         if u.path in ("/icon-192.png","/icon-512.png") and not u.query:
             self.send(200,icon(192 if u.path=="/icon-192.png" else 512),"image/png");return
-        if u.path not in ("/api/overview","/api/project"):
+        if u.path not in ("/api/overview","/api/project","/api/worker","/api/export","/api/feedback"):
             self.json(404,{"error":"not found"});return
         if not self.require_auth():return
         s=ProductionStudio(self.server.root)
         try:
-            if u.path=="/api/overview" and not u.query:
+            if u.path=="/api/export":
+                q=parse_qs(u.query,strict_parsing=True)
+                if set(q)!={"id","name"} or any(len(x)!=1 for x in q.values()):raise ValueError("invalid export request")
+                path=ops.media_file(s,q["id"][0],q["name"][0])
+                self.stream_file(path);return
+            elif u.path=="/api/worker" and not u.query:
+                result={"worker":self.server.worker.state(),"busy":self.server.worker.busy()}
+            elif u.path=="/api/feedback" and not u.query:
+                result=memory(s)
+            elif u.path=="/api/overview" and not u.query:
                 result={"projects":projects(s),"engines":inventory(),"evolve":profile(s),"memory_count_recent":len(memory(s)["entries"])}
             elif u.path=="/api/project":
                 q=parse_qs(u.query,strict_parsing=True)
@@ -131,14 +150,49 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError,KeyError,TypeError,OSError):
             self.json(400,{"error":"invalid request or workspace integrity issue; inspect local CLI"})
         finally:s.db.close()
+    def stream_file(self,path):
+        length=path.stat().st_size
+        try:start,end,partial=ops.byte_range(self.headers.get("Range"),length)
+        except ValueError:
+            self.send_response(416);self.send_header("Content-Range",f"bytes */{length}");self.send_header("Content-Length","0");self.send_header("Cache-Control","no-store");self.end_headers();return
+        mime="video/mp4" if path.name=="movie.mp4" else "text/plain; charset=utf-8"
+        self.send_response(206 if partial else 200)
+        self.send_header("Content-Type",mime)
+        self.send_header("Content-Length",str(end-start+1))
+        self.send_header("Accept-Ranges","bytes")
+        self.send_header("Content-Disposition",'inline; filename="'+path.name+'"')
+        self.send_header("Cache-Control","no-store")
+        self.send_header("X-Content-Type-Options","nosniff")
+        self.send_header("Content-Security-Policy","default-src 'none'; frame-ancestors 'none'; sandbox")
+        if partial:self.send_header("Content-Range",f"bytes {start}-{end}/{length}")
+        self.end_headers()
+        try:
+            with path.open("rb") as f:
+                f.seek(start);left=end-start+1
+                while left:
+                    data=f.read(min(left,1024*1024))
+                    if not data:break
+                    self.wfile.write(data);left-=len(data)
+        except (BrokenPipeError,ConnectionResetError):pass
     def do_POST(self):
         if not self.valid_host():return
         if self.headers.get("Origin")!=self.server.origin:
             self.json(403,{"error":"same-origin request required"});return
-        if self.path not in ("/api/login","/api/logout","/api/import","/api/register"):
+        u=urlsplit(self.path);action=u.path
+        if action not in ("/api/login","/api/logout","/api/import","/api/register","/api/upload","/api/render","/api/finalize","/api/advice-plan","/api/advice-start","/api/feedback-plan","/api/feedback-record") or (u.query and action!="/api/upload"):
             self.json(404,{"error":"not found"});return
-        if self.path!="/api/login" and not self.require_auth():return
+        if action!="/api/login" and not self.require_auth():return
+        if action not in ("/api/login","/api/logout") and self.server.worker.busy():
+            self.json(409,{"error":"operation running; wait for completion"});return
         try:
+            if action=="/api/upload":
+                if self.headers.get("Transfer-Encoding") or self.headers.get("Content-Type")!="application/octet-stream":raise ValueError("raw upload required")
+                q=parse_qs(u.query,strict_parsing=True)
+                if set(q)!={"project","number","role","ext"} or any(len(x)!=1 for x in q.values()):raise ValueError("invalid upload query")
+                s=ProductionStudio(self.server.root)
+                try:result=ops.upload(s,q["project"][0],int(q["number"][0]),q["role"][0],q["ext"][0],self.rfile,int(self.headers.get("Content-Length","0")))
+                finally:s.db.close()
+                self.json(200,result);return
             b=self.body()
             if self.path=="/api/login":
                 code=b.get("code")
@@ -155,12 +209,30 @@ class Handler(BaseHTTPRequestHandler):
                 if self.path=="/api/import":
                     if set(b)!={"screenplay","mode"}:raise ValueError("invalid import")
                     result={"id":s.import_screenplay(b["screenplay"],b["mode"])}
+                elif action=="/api/render":
+                    if set(b)!={"id","sha256"}:raise ValueError("invalid render approval")
+                    result=ops.start_render(s,self.server.worker,b["id"],b["sha256"])
+                elif action=="/api/finalize":
+                    if set(b)!={"id","sha256","reviewer"}:raise ValueError("invalid final review")
+                    result=agents.release(s,ops.valid_key(b["id"]),b["sha256"],b["reviewer"])
+                elif action=="/api/advice-plan":
+                    if set(b)!={"project","model","policy","aspect","feedback"} or not ID.fullmatch(b["project"]):raise ValueError("invalid advice plan")
+                    result=ops.advice_plan(s,b["project"],b["model"],b["policy"],b["aspect"],b["feedback"])
+                elif action=="/api/advice-start":
+                    if set(b)!={"record","sha256"}:raise ValueError("invalid advice approval")
+                    result=ops.start_advice(s,self.server.worker,b["record"],b["sha256"])
+                elif action in ("/api/feedback-plan","/api/feedback-record"):
+                    required={"run","reviewer","scores","lesson"}
+                    if action=="/api/feedback-record":required.add("sha256")
+                    if set(b)!=required:raise ValueError("invalid feedback")
+                    args=(s,ops.valid_key(b["run"]),b["reviewer"],b["scores"],b["lesson"])
+                    result=evolve.feedback_plan(*args) if action=="/api/feedback-plan" else evolve.feedback(*args,b["sha256"])
                 else:
                     if set(b)!={"project","policy","aspect"} or not isinstance(b["project"],str) or not ID.fullmatch(b["project"]):raise ValueError("invalid registration")
                     result=register(s,b["project"],b["policy"],b["aspect"])
                 self.json(200,result)
             finally:s.db.close()
-        except (ValueError,KeyError,TypeError,OSError,OverflowError):
+        except (ValueError,KeyError,TypeError,OSError,OverflowError,sqlite3.Error,RuntimeError):
             self.json(400,{"error":"invalid input or workspace integrity issue; inspect local CLI"})
 
 def main():
