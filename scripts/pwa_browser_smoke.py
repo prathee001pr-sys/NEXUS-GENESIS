@@ -45,7 +45,7 @@ def main():
                     page.wait_for_timeout(300)
                 expect(page.locator("video")).to_be_visible(timeout=10000)
                 page.locator("video").evaluate("v => {v.preload='metadata';v.load()}")
-                page.wait_for_function("document.querySelector('video').readyState >= 1",timeout=15000)
+                page.wait_for_function("() => document.querySelector('video').readyState >= 1",timeout=15000)
                 assert page.locator("video").evaluate("v => v.duration")>0
                 page.get_by_label("Reviewer name").fill("synthetic browser fixture")
                 page.get_by_role("button",name="Approve final package").click()
