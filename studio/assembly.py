@@ -18,6 +18,9 @@ def render(studio,p,out,aspect='vertical',*,cache=None):
     if plan['mode']=='documentary':
         from .documentary import require_review
         documentary_review=require_review(studio,p)['digest']
+    def asset_snapshot():
+        return {shot['number']:{role:{'sha256':asset['sha256'],'kind':asset['kind']} for role,asset in studio.shot_assets(p,shot['number']).items()} for shot in plan['scenes']}
+    initial_assets=asset_snapshot()
     total=sum(round(s['duration']*25) for s in plan['scenes'])/25
     cache_hits=0
     if cache is not None:
@@ -29,6 +32,7 @@ def render(studio,p,out,aspect='vertical',*,cache=None):
         work=Path(directory); files=[]
         for index,shot in enumerate(plan['scenes']):
             d=round(shot['duration']*25)/25; assets=studio.shot_assets(p,shot['number']); v=assets['visual']; path=str(v['path']); args=['-filter_complex_threads','1']
+            if {role:{'sha256':asset['sha256'],'kind':asset['kind']} for role,asset in assets.items()}!=initial_assets[shot['number']]:raise ValueError('shot inputs changed during assembly')
             dest=work/f'shot_{index:05}.mp4'
             if cache is not None:
                 inputs={'schema':2,'ffmpeg':ffmpeg_version,'width':w,'height':h,'frames':round(d*25),'assets':{r:{'sha256':a['sha256'],'kind':a['kind']} for r,a in sorted(assets.items())}}
@@ -69,6 +73,8 @@ def render(studio,p,out,aspect='vertical',*,cache=None):
         sha=digest_file(tmp)
         if documentary_review is not None and require_review(studio,p)['digest']!=documentary_review:
             raise ValueError('documentary review changed during assembly')
+        if studio.plan(p)!=plan or asset_snapshot()!=initial_assets:
+            raise ValueError('production inputs changed during assembly')
         os.link(tmp,out)
     return {'path':str(out),'sha256':sha,'duration':duration,'planned_duration':total,'width':w,'height':h,'shots':len(files),'cache_hits':cache_hits,'documentary_review_sha256':documentary_review,'quality':'technical assembly verified; creative quality not verified'}
 
