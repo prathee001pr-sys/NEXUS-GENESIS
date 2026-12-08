@@ -87,6 +87,34 @@ class MotionReviewTests(unittest.TestCase):
         with patch("studio.cinematic.wan_video",side_effect=lambda a,b,c,d,out,e:self.video(out,.4)):
             with self.assertRaisesRegex(ValueError,"insufficient frames"):self.generate(p)
         self.assertEqual(self.s.db.execute("SELECT state FROM cinematic_takes WHERE kind='motion'").fetchone()[0],"needs_review")
+    def test_lip_sync_review_requires_timed_narration_and_manifest(self):
+        from unittest.mock import Mock
+        import shutil
+        muse=self.root/"muse";models=muse/"models";models.mkdir(parents=True)
+        (models/"fixture").write_bytes(b"not weights")
+        mm=manifest(models,"musetalk","https://example.org/muse","fixture")
+        real=m.source_identity
+        def identity(root,engine):
+            if engine=="musetalk":return {"engine":engine,"origin":"fixture","commit":"fixture"}
+            return real(root,engine)
+        with patch("studio.motion_review.source_identity",side_effect=identity):
+            with self.assertRaisesRegex(ValueError,"bound narration"):
+                m.plan(self.s,self.key,self.checkout,self.weights,self.manifest,7,muse=muse,muse_manifest=mm)
+            audio=self.root/"narration.wav"
+            run(["ffmpeg","-nostdin","-v","error","-f","lavfi","-i","sine=frequency=440:duration=3","-c:a","pcm_s16le",audio])
+            self.s.bind(self.p,1,"narration",self.s.import_media(audio,"audio"))
+            with self.assertRaisesRegex(ValueError,"manifest required"):
+                m.plan(self.s,self.key,self.checkout,self.weights,self.manifest,7,muse=muse)
+            p=m.plan(self.s,self.key,self.checkout,self.weights,self.manifest,7,muse=muse,muse_manifest=mm)
+            def lip(checkout,video,audio,out):
+                shutil.copyfile(video,out);return probe(out,"video")
+            with patch("studio.cinematic.wan_video",side_effect=self.fake_wan),patch("studio.cinematic.musetalk_video",side_effect=lip):
+                t=m.generate(self.s,p,p["sha256"],self.checkout,self.weights,self.manifest,muse,mm)
+            checks=self.checks()
+            with self.assertRaisesRegex(ValueError,"lip_sync"):m.review_plan(self.s,t["id"],"fixture",checks,"review")
+            checks["lip_sync"]="pass"
+            review=m.review_plan(self.s,t["id"],"fixture",checks,"fixture only")
+            self.assertEqual(m.accept(self.s,t["id"],review,review["sha256"])["state"],"accepted")
     def test_changed_weights_during_generation(self):
         p=self.plan()
         def changed(*args):
