@@ -1,4 +1,4 @@
-"""Real Chromium mobile-emulated local dashboard smoke, synthetic media only."""
+"""Real Google Chrome mobile-emulated local dashboard smoke, synthetic media only."""
 import io,json,tempfile,threading
 from pathlib import Path
 from PIL import Image
@@ -11,11 +11,13 @@ def main():
         thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
         try:
             with sync_playwright() as pw:
-                browser=pw.chromium.launch(headless=True)
+                browser=pw.chromium.launch(channel='chrome',headless=True)
                 context=browser.new_context(**pw.devices["Pixel 7"])
                 page=context.new_page()
                 page.on("dialog",lambda dialog:dialog.accept())
                 page.goto(server.origin)
+                print("Browser:",browser.version)
+                assert page.evaluate("""() => Boolean(document.createElement("video").canPlayType(\'video/mp4; codecs="avc1.42E01E, mp4a.40.2"\'))"""), "browser lacks MP4 codec support"
                 expect(page.locator("#login")).to_be_visible(timeout=20000)
                 page.locator("#code").fill(server.access_code)
                 page.get_by_role("button",name="Unlock studio").click()
@@ -51,6 +53,11 @@ def main():
                 else:
                     raise AssertionError("video metadata unavailable: "+str(page.locator("video").evaluate("v => v.error && v.error.message")))
                 assert page.locator("video").evaluate("v => v.duration")>0
+                page.locator("video").evaluate("v => {v.muted=true; return v.play()}")
+                for _ in range(40):
+                    if page.locator("video").evaluate("v => v.currentTime")>.1:break
+                    page.wait_for_timeout(100)
+                else:raise AssertionError("video playback did not advance")
                 page.get_by_label("Reviewer name").fill("synthetic browser fixture")
                 page.get_by_role("button",name="Approve final package").click()
                 expect(page.get_by_label("Feedback reviewer")).to_be_visible()
@@ -60,7 +67,7 @@ def main():
                 page.get_by_role("button",name="Sign out").click()
                 expect(page.locator("#login")).to_be_visible()
                 expect(page.locator("video")).to_have_count(0)
-                print("PASS: real Chromium mobile-emulated login, import, uploads, rendering, video metadata, release, download, logout")
+                print("PASS: real Chrome mobile-emulated login, import, uploads, rendering, video playback, release, download, logout")
                 context.close();browser.close()
         finally:
             server.shutdown();server.server_close();thread.join()
