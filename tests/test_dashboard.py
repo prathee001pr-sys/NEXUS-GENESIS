@@ -125,6 +125,8 @@ class DashboardTests(unittest.TestCase):
         self.login();p=self.import_project()
         self.assertEqual(self.raw_upload(p,1,role="narration")[0],400)
         self.assertEqual(self.raw_upload(p,1,data=b"not a PNG")[0],400)
+        jpeg=io.BytesIO();Image.new("RGB",(32,32),"blue").save(jpeg,format="JPEG")
+        self.assertEqual(self.raw_upload(p,1,data=jpeg.getvalue())[0],400)
         self.assertEqual(self.raw_upload(p,1,data=b"")[0],400)
     def test_render_digest_and_blocked_plan(self):
         self.login();p=self.import_project()
