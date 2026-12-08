@@ -1,5 +1,5 @@
 """Bounded, per-shot FFmpeg assembly; imported media, not AI generation."""
-import json, os, subprocess, tempfile, uuid, hashlib, shutil
+import json, os, subprocess, tempfile, uuid, hashlib, shutil, math
 from pathlib import Path
 from .production import probe, digest_file
 
@@ -38,13 +38,13 @@ def render(studio,p,out,aspect='vertical',*,cache=None):
                     read_cache(entry,inputs,dest,w,h,d)
                     files.append(dest.name);cache_hits+=1;continue
             if v['kind']=='image': args+=['-loop','1','-framerate','25']
-            args+=['-i',path]; audio=[]; filters=[]
+            args+=['-protocol_whitelist','file,pipe','-i',path]; audio=[]; filters=[]
             filters.append(f'[0:v]scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=25,tpad=stop_mode=clone:stop_duration={d},trim=duration={d},setpts=PTS-STARTPTS,format=yuv420p[v]')
             k=1
             # Imported video source audio is intentionally ignored to prevent accidental unlicensed audio.
             for role,gain in [('narration',1.0),('music',0.22)]:
                 if role in assets:
-                    args+=['-i',str(assets[role]['path'])]
+                    args+=['-protocol_whitelist','file,pipe','-i',str(assets[role]['path'])]
                     label=f'a{k}'; filters.append(f'[{k}:a]aresample=48000,aformat=channel_layouts=stereo,volume={gain},apad,atrim=duration={d},asetpts=PTS-STARTPTS[{label}]');audio.append(label);k+=1
             if not audio:
                 args+=['-f','lavfi','-i','anullsrc=r=48000:cl=stereo'];filters.append(f'[{k}:a]atrim=duration={d},asetpts=PTS-STARTPTS[a]')
@@ -60,10 +60,10 @@ def render(studio,p,out,aspect='vertical',*,cache=None):
                 write_cache(cache,entry,inputs,dest,w,h,d)
             files.append(dest.name)
         listing=work/'concat.txt';listing.write_text(''.join(f"file '{f}'\n" for f in files))
-        tmp=work/'final.mp4';run(['-f','concat','-safe','1','-i',str(listing),'-c','copy','-movflags','+faststart',str(tmp)],timeout=900)
+        tmp=work/'final.mp4';run(['-f','concat','-safe','1','-protocol_whitelist','file,pipe','-i',str(listing),'-c','copy','-movflags','+faststart',str(tmp)],timeout=900)
         meta=probe(tmp);duration=float(meta['format']['duration'])
         # Allow cumulative AAC packet padding, not large timing drift.
-        if abs(duration-total)>max(.15,len(files)*.05): raise ValueError(f'export duration mismatch: {duration} vs {total}')
+        if not math.isfinite(duration) or abs(duration-total)>max(.15,len(files)*.05): raise ValueError(f'export duration mismatch: {duration} vs {total}')
         streams={s['codec_type']:s for s in meta['streams']}
         if streams.get('video',{}).get('width')!=w or streams['video'].get('height')!=h or 'audio' not in streams: raise ValueError('export media validation failed')
         sha=digest_file(tmp)
@@ -77,7 +77,7 @@ def validate_segment(path,w,h,d):
     if path.is_symlink() or not path.is_file(): raise ValueError('invalid cached segment')
     meta=probe(path); streams={x['codec_type']:x for x in meta['streams']}
     v=streams.get('video',{}); a=streams.get('audio',{})
-    if (v.get('width'),v.get('height'),v.get('codec_name'),v.get('avg_frame_rate'))!=(w,h,'h264','25/1') or a.get('codec_name')!='aac' or abs(float(meta['format']['duration'])-d)>.15:
+    if (v.get('width'),v.get('height'),v.get('codec_name'),v.get('avg_frame_rate'))!=(w,h,'h264','25/1') or a.get('codec_name')!='aac' or not math.isfinite(float(meta['format']['duration'])) or abs(float(meta['format']['duration'])-d)>.15:
         raise ValueError('cached segment media mismatch')
 
 def read_cache(entry,inputs,dest,w,h,d):
