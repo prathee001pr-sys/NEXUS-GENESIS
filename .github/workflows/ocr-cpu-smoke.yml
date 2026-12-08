@@ -1,0 +1,50 @@
+name: GENESIS actual Hindi OCR CPU smoke
+on:
+  push:
+    branches: [feature/native-media-engines]
+    paths:
+      - '.github/workflows/ocr-cpu-smoke.yml'
+      - 'scripts/ocr_cpu_smoke.py'
+      - 'studio/ocr_runtime.py'
+      - 'studio/creative_engines.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ocr:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      CUDA_VISIBLE_DEVICES: ''
+      PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK: 'True'
+      HF_HUB_OFFLINE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-noto-core
+      - run: python -m pip install 'paddlepaddle==3.2.2' 'paddleocr==3.3.2' 'numpy==2.2.6' 'Pillow==12.3.0'
+      - run: python -m pip check
+      - name: Download exact official model revisions and verify published weights
+        run: |
+          mkdir -p ocr-models/det ocr-models/rec
+          for NAME in inference.json inference.yml inference.pdiparams; do
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 180 --max-filesize 20000000 "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det/resolve/0d63e78e2b680928f6b1747d76a08db6e645efb7/$NAME" -o "ocr-models/det/$NAME"
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 180 --max-filesize 20000000 "https://huggingface.co/PaddlePaddle/devanagari_PP-OCRv5_mobile_rec/resolve/99dcce6d196bd4aaf268c7a5c72c3cc9f3ea4932/$NAME" -o "ocr-models/rec/$NAME"
+          done
+          echo 'afa1820cb16c1fd0dad589d0f8b389139061c1ef6d68019685fd07be997dda5b  ocr-models/det/inference.pdiparams' | sha256sum -c -
+          echo '719be7d20bfe9530e2deae324c999e9911087496bce5e70846767c448d023a01  ocr-models/rec/inference.pdiparams' | sha256sum -c -
+      - name: Actual local model recognition
+        run: python -m scripts.ocr_cpu_smoke ocr-models/det ocr-models/rec /usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf ocr-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hindi-ocr-research-evidence
+          path: ocr-evidence/
+          if-no-files-found: warn
+          retention-days: 14
