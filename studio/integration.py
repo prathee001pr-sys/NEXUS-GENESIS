@@ -141,10 +141,11 @@ class IntegratedStudio(ProductionStudio):
             if transfer['sha256']!=a['sha256']:raise ValueError('transfer digest mismatch')
         receipt={'provider':'local ComfyUI','remote_id':job['remote_id'],'node':node,'index':index,'field':field,'descriptor':descriptor,'history_sha':report['history_sha'],'asset':aid,'asset_sha':a['sha256'],'transfer':transfer,'creative_quality':'not verified'}
         with self.db:
+            if self.db.execute("SELECT 1 FROM shot_media WHERE project=? AND number=? AND role='visual'",(job['project'],job['number'])).fetchone():raise ValueError('visual slot already occupied; explicit manual replacement required')
             if self.db.execute("UPDATE jobs SET state='accepted',updated=? WHERE id=? AND state='remote_completed'",(__import__('time').time(),j)).rowcount!=1:raise ValueError('job changed')
             self.db.execute('INSERT INTO job_results VALUES(?,?,?)',(j,aid,report['history_sha']))
             self.db.execute('INSERT INTO direct_receipts VALUES(?,?)',(j,canonical(receipt)))
-            self.db.execute("INSERT INTO shot_media VALUES(?,?,'visual',?) ON CONFLICT(project,number,role) DO UPDATE SET asset=excluded.asset",(job['project'],job['number'],aid))
+            self.db.execute("INSERT INTO shot_media VALUES(?,?,'visual',?)",(job['project'],job['number'],aid))
             self._event(j,'accepted',{'asset':aid,'direct_receipt_sha':sha(receipt)})
         return receipt
 
