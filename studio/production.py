@@ -11,7 +11,7 @@ def digest_file(path):
         for chunk in iter(lambda:f.read(1024*1024),b''): h.update(chunk)
     return h.hexdigest()
 def probe(path):
-    result=subprocess.run(['ffprobe','-v','error','-show_streams','-show_format','-of','json',str(path)],capture_output=True,check=True,timeout=30)
+    result=subprocess.run(['ffprobe','-v','error','-protocol_whitelist','file,pipe','-show_streams','-show_format','-of','json',str(path)],capture_output=True,check=True,timeout=30)
     return json.loads(result.stdout)
 
 class ProductionStudio(Studio):
@@ -49,7 +49,9 @@ class ProductionStudio(Studio):
         allowed={'image':{'.png','.jpg','.jpeg','.webp'},'video':{'.mp4','.mov','.mkv','.webm'},'audio':{'.wav','.mp3','.flac','.m4a','.ogg'}}
         source=Path(source); ext=source.suffix.lower()
         if kind not in allowed or ext not in allowed[kind] or not source.is_file() or source.stat().st_size>2*1024**3: raise ValueError('invalid media file')
-        dest=self.root/'media';dest.mkdir(exist_ok=True); tmp=dest/(uuid.uuid4().hex+ext)
+        dest=self.root/'media';dest.mkdir(exist_ok=True)
+        if dest.is_symlink():raise ValueError('invalid media directory')
+        tmp=dest/(uuid.uuid4().hex+ext)
         try:
             shutil.copyfile(source,tmp); sha=digest_file(tmp); meta=probe(tmp)
             streams=meta.get('streams',[]); vids=[s for s in streams if s.get('codec_type')=='video']; auds=[s for s in streams if s.get('codec_type')=='audio']
@@ -65,7 +67,7 @@ class ProductionStudio(Studio):
             if row: self.asset(aid); return aid
             try: os.link(tmp,target)
             except FileExistsError:
-                if digest_file(target)!=sha: raise ValueError('asset collision')
+                if target.is_symlink() or digest_file(target)!=sha: raise ValueError('asset collision')
             # Avoid persisting source path in probe metadata.
             meta.get('format',{}).pop('filename',None)
             with self.db: self.db.execute('INSERT OR IGNORE INTO media_assets VALUES(?,?,?,?,?)',(aid,name,sha,kind,canonical(meta)))
@@ -76,7 +78,7 @@ class ProductionStudio(Studio):
         if not row: raise ValueError('unknown asset')
         if Path(row[0]).name!=row[0]: raise ValueError('invalid asset path')
         p=self.root/'media'/row[0]
-        if p.is_symlink() or digest_file(p)!=row[1]: raise ValueError('asset integrity mismatch')
+        if p.parent.is_symlink() or p.is_symlink() or not p.is_file() or digest_file(p)!=row[1]: raise ValueError('asset integrity mismatch')
         return {'path':p,'sha256':row[1],'kind':row[2],'metadata':json.loads(row[3])}
     def reference(self,p,cid,angle,aid):
         if angle not in ('front','left','right','full_body','expression','wardrobe'): raise ValueError('invalid reference angle')
@@ -196,8 +198,9 @@ class ProductionStudio(Studio):
         if source.name not in names: raise ValueError('filename missing from history')
         aid=self.import_media(source,kind)
         with self.db:
+            if self.db.execute("SELECT 1 FROM shot_media WHERE project=? AND number=? AND role='visual'",(job['project'],job['number'])).fetchone():raise ValueError('visual slot already occupied; explicit manual replacement required')
             if self.db.execute("UPDATE jobs SET state='accepted',updated=? WHERE id=? AND state='remote_completed'",(time.time(),j)).rowcount!=1: raise ValueError('job changed')
             self.db.execute('INSERT INTO job_results VALUES(?,?,?)',(j,aid,report['history_sha']))
-            self.db.execute("INSERT INTO shot_media VALUES(?,?,'visual',?) ON CONFLICT(project,number,role) DO UPDATE SET asset=excluded.asset",(job['project'],job['number'],aid))
+            self.db.execute("INSERT INTO shot_media VALUES(?,?,'visual',?)",(job['project'],job['number'],aid))
             self._event(j,'accepted',{'asset':aid,'operator_supplied':True})
         return aid
