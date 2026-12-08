@@ -116,15 +116,20 @@ def musetalk_video(checkout, video, audio, output, python=sys.executable):
     return {**probe(dest,'video'),'engine':'MuseTalk','lip_sync_quality':'not measured'}
 
 
-def ocr_image(source, detection, recognition, output):
+def ocr_image(source, detection, recognition, output, *, model_names=None):
     """Read-only OCR, using separately acquired local detection/recognition models."""
     src = image_file(source)
     det, rec = directory(detection), directory(recognition)
     dest = new_output(output,'.json')
     from paddleocr import PaddleOCR
+    options={}
+    if model_names is not None:
+        if model_names != ('PP-OCRv5_mobile_det','devanagari_PP-OCRv5_mobile_rec'):
+            raise ValueError('unsupported reviewed OCR model pair')
+        options={'text_detection_model_name':model_names[0], 'text_recognition_model_name':model_names[1], 'enable_mkldnn':False, 'cpu_threads':2}
     ocr = PaddleOCR(text_detection_model_dir=str(det), text_recognition_model_dir=str(rec),
                     use_doc_orientation_classify=False, use_doc_unwarping=False,
-                    use_textline_orientation=False, device='cpu')
+                    use_textline_orientation=False, device='cpu', **options)
     lines=[]
     for result in ocr.predict(str(src)):
         payload = result.json
