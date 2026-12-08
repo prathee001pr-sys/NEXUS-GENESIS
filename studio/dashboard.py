@@ -6,6 +6,7 @@ import json
 import re
 import secrets
 import sqlite3
+import subprocess
 from http.cookies import SimpleCookie
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
@@ -147,7 +148,7 @@ class Handler(BaseHTTPRequestHandler):
                 result=project_detail(s,q["id"][0])
             else:raise ValueError("invalid query")
             self.json(200,result)
-        except (ValueError,KeyError,TypeError,OSError):
+        except (ValueError,KeyError,TypeError,OSError,sqlite3.Error,RuntimeError,subprocess.SubprocessError):
             self.json(400,{"error":"invalid request or workspace integrity issue; inspect local CLI"})
         finally:s.db.close()
     def stream_file(self,path):
@@ -232,7 +233,7 @@ class Handler(BaseHTTPRequestHandler):
                     result=register(s,b["project"],b["policy"],b["aspect"])
                 self.json(200,result)
             finally:s.db.close()
-        except (ValueError,KeyError,TypeError,OSError,OverflowError,sqlite3.Error,RuntimeError):
+        except (ValueError,KeyError,TypeError,OSError,OverflowError,sqlite3.Error,RuntimeError,subprocess.SubprocessError):
             self.json(400,{"error":"invalid input or workspace integrity issue; inspect local CLI"})
 
 def main():
