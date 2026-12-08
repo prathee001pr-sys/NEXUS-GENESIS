@@ -43,9 +43,9 @@ jobs:
           python -m studio.runtime preflight > smoke-evidence/preflight.json
           python -m studio.runtime manifest smoke-weights whisper 'https://github.com/openai/whisper/tree/86098128c0b4f24f0e2aa2994de830614b474227' 'Official pinned tiny checkpoint; MIT upstream; synthetic speech test only' > smoke-evidence/model.json
           SHA=$(python -c 'import json;print(json.load(open("smoke-evidence/model.json"))["sha256"])')
-          python -m studio.runtime whisper-smoke smoke-weights smoke-evidence/model.json "$SHA" smoke-evidence/english.srt --language en > smoke-evidence/english.json
+          python -m studio.runtime whisper-smoke smoke-weights smoke-evidence/model.json "$SHA" smoke-evidence/english.srt --language en --receipt smoke-evidence/english.json
           cat smoke-evidence/english.json
-          python -m studio.runtime whisper-smoke smoke-weights smoke-evidence/model.json "$SHA" smoke-evidence/hindi.srt --language hi > smoke-evidence/hindi.json
+          python -m studio.runtime whisper-smoke smoke-weights smoke-evidence/model.json "$SHA" smoke-evidence/hindi.srt --language hi --receipt smoke-evidence/hindi.json
           cat smoke-evidence/hindi.json
       - uses: actions/upload-artifact@v4
         if: always()
