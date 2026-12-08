@@ -1,30 +1,28 @@
-# Release readiness — Batch 18 candidate
+# GENESIS — Batch 24 release candidate
 
-## Verified at Batch 17
-- Workflow 48039881935: 191 regression tests on each of Python 3.11, 3.12 and 3.13, basic secret check green.
-- Workflow 48039956343: official Whisper tiny and base model checksums and actual CPU inference succeeded. English tiny synthetic sample WER 15.38%; Hindi tiny 100%, base 127.27%; both Hindi script gates failed. WER can exceed 100% due to insertions. These are single synthetic-phrase results, not representative benchmarks.
-- Local deterministic end-to-end production, eSpeak Hindi speech, FFmpeg mixing/rendering, technical review, approval and EVOLVE feedback exercised by regression. This is not generated cinematic acting.
+## Verified baseline
+- Batch 23 corrected CI 48048733151 passed all three Python regressions (241 tests each), basic secret check, actual synthetic local movie demonstration and restored package.
+- Batch 19 actual Qwen2.5 1.5B CPU structured screenplay; Batch 22 actual five-role LLM advice 48047307897 passed. Director/Research advice was weak; deterministic gates remain.
+- Batch 21 actual Piper Hindi research synthesis 48046298394 and mastering succeeded. Dataset non-commercial terms remain; Whisper Hindi script and WER gate failed.
+- Batch 23 actual HTTP upload to synthetic MP4, range streaming, operator approval and feedback integration passed regression. Browser smoke progressed through uploads and rendering after accessible-label fix; CSP-compatible test predicate correction is undergoing verification.
 
-## Batch 18 candidate acceptance
-Check exact implementation commit CI before declaring local baseline accepted: 198 cumulative tests, no skips, three Python versions, pip check, basic secret scan, real release demo and restored workspace, downloadable synthetic MP4/SRT/report artifact. A green CI does not certify production security. Source ZIP is code only, not installed software or weights.
+## Batch 24 acceptance
+New 244-test target, range boundary and worker failure tests, small actual benchmark and restore test; separate 60-shot, 600-second synthetic still/silent audio benchmark with two unique cache keys and exact video frame check. Check exact commit workflow status and benchmark JSON before reporting success. This measures cached synthetic assembly only, not neural motion performance or 180-minute production. No comprehensive security audit or remote deployment certification.
 
-## Scope and open gates
-| Subsystem | Status / evidence boundary |
+| Subsystem | Status / remaining gate |
 | --- | --- |
-| Structured screenplay and timeline | deterministic validation tested |
-| Media import, edit, subtitles, mixing and assembly | actual local processing tested |
-| Character continuity and neural generation | adapter and review tests; real FLUX/Wan/MuseTalk output pending |
-| Voice | actual robotic Hindi eSpeak; neural Piper/natural acting unverified |
-| Whisper | actual tiny/base CPU execution; Hindi quality blocked |
-| ACE-Step, Ollama, ComfyUI, PaddleOCR, HyperFrames | interfaces tested; real runtime/model quality unverified |
-| OpenMontage | architecture reference only; no runtime integration |
-| Documentary | reviewed evidence and rights workflow; live archive retrieval not certified |
-| Five roles | deterministic task handoffs; not independently trained or autonomous LLMs |
-| EVOLVE | feedback memory and reviewed fixed look preference; not model training |
-| PWA | local HTTP/API tested; physical Android, HTTPS remote deployment unverified |
-| Backup | private unencrypted local snapshot; verify new CI and restore demo |
-| Long film | 180-minute design limit, no long-run performance certification |
-| Security | targeted guards and basic secret scan, not comprehensive audit |
-| Deployment | local instructions, no provisioned server or automatic GPU purchase |
+| Core screenplay, media editing, rendering | actual local synthetic processing verified |
+| Workspace backup and recovery | tested; stopped writers, private unencrypted storage |
+| Structured LLM drafting and five-role advice | actual shared small CPU model; human creative quality review needed |
+| EVOLVE | selected past feedback and reviewed look preferences, not autonomous model training |
+| Neural voice | actual Hindi research sample, commercial license and acting quality unresolved |
+| Hindi ASR | actual inference, quality gate failed |
+| FLUX, Wan, MuseTalk, ACE-Step | adapter/fixture tests only; real target GPU and weights needed |
+| ComfyUI, OCR, HyperFrames | adapter contracts, real target runtime pending |
+| Documentary | evidence/rights workflow tested; factual verification requires human review |
+| PWA | real HTTP tests green at 241-test baseline; browser test correction pending; physical Android not verified |
+| Longer movies | synthetic 10-minute benchmark pending; 180-minute plan limit is not a tested production capability |
+| Security | local owner controls, targeted guards, basic secret scan; not a public service |
+| Deployment | local instructions, no remote host provisioned |
 
-The local baseline may be used on a compatible trusted machine after passing the install/preflight/demo steps. Full cinematic product release remains blocked until target GPU inference, license review, real quality benchmarks, Android deployment and security verification. Keep current branch and PR separate from main until explicit owner approval. No changes to trading TITAN.
+All 24 planned software work packages have implementation, not equivalent to 100% operational readiness. For full cinematic production, supply compatible hardware, review model licenses and run real target inference, representative quality testing and actual mobile deployment. No automatic main merge, paid provisioning, or trading TITAN changes.
