@@ -45,7 +45,11 @@ def main():
                     page.wait_for_timeout(300)
                 expect(page.locator("video")).to_be_visible(timeout=10000)
                 page.locator("video").evaluate("v => {v.preload='metadata';v.load()}")
-                page.wait_for_function("() => document.querySelector('video').readyState >= 1",timeout=15000)
+                for _ in range(60):
+                    if page.locator("video").evaluate("v => v.readyState")>=1:break
+                    page.wait_for_timeout(250)
+                else:
+                    raise AssertionError("video metadata unavailable: "+str(page.locator("video").evaluate("v => v.error && v.error.message")))
                 assert page.locator("video").evaluate("v => v.duration")>0
                 page.get_by_label("Reviewer name").fill("synthetic browser fixture")
                 page.get_by_role("button",name="Approve final package").click()
