@@ -1,0 +1,21 @@
+"use strict";
+const $=id=>document.getElementById(id);
+let selected=null;
+function notice(t){$("notice").textContent=t;}
+function clearPrivate(){selected=null;for(const id of ["projectList","details","engineList","evolveInfo"])$(id).replaceChildren();$("script").value="";$("code").value="";}
+function locked(){clearPrivate();$("studio").hidden=true;$("login").hidden=false;$("logout").hidden=true;}
+function unlocked(){$("studio").hidden=false;$("login").hidden=true;$("logout").hidden=false;}
+async function request(path,body){const opts={cache:"no-store",credentials:"same-origin"};if(body!==undefined){opts.method="POST";opts.headers={"Content-Type":"application/json"};opts.body=JSON.stringify(body);}const r=await fetch(path,opts);if(r.status===401){locked();throw Error("Owner login required");}const data=await r.json();if(!r.ok)throw Error(data.error||"Request failed");return data;}
+function item(parent,title,detail){const div=document.createElement("div");div.className="entry";const b=document.createElement("strong");b.textContent=title;div.append(b);const p=document.createElement("p");p.textContent=detail;div.append(p);parent.append(div);return div;}
+function view(name){for(const id of ["projects","engines","evolve","import"])$(id).hidden=id!==name;}
+async function overview(){const d=await request("/api/overview");unlocked();$("projectList").replaceChildren();for(const p of d.projects){const div=item($("projectList"),p.title,p.mode+" · "+p.shots+" shots");const b=document.createElement("button");b.textContent="Open project";b.addEventListener("click",()=>safe(()=>detail(p.id)));div.append(b);}if(!d.projects.length)item($("projectList"),"No projects","Import a structured screenplay to begin.");$("engineList").replaceChildren();for(const [k,v] of Object.entries({...d.engines.engines,...d.engines.voice_engines}))item($("engineList"),k,v.integration+(v.binary_detected===undefined&&v.module_detected===undefined?"":" · Runtime detected: "+Boolean(v.binary_detected??v.module_detected)));$("evolveInfo").replaceChildren();item($("evolveInfo"),"Active look",d.evolve.look);item($("evolveInfo"),"Recent feedback records",String(d.memory_count_recent));notice("Connected to local studio.");}
+async function detail(id){const d=await request("/api/project?id="+encodeURIComponent(id));selected=id;const parent=$("details");parent.replaceChildren();item(parent,d.title,d.shots.length+" shots · "+d.characters+" characters");for(const f of d.quality.findings)item(parent,f.severity,f.issue+(f.shot?" · Shot "+f.shot:""));if(d.handoff){for(const [role,v] of Object.entries(d.handoff.body.roles))item(parent,role,v.state);for(const t of d.handoff.body.tasks)item(parent,t.role+" · "+t.code,(t.shot?"Shot "+t.shot+" · ":"")+(t.blocking?"Blocking":"Optional")+" · "+(t.tool||""));const b=document.createElement("button");b.textContent="Register mixed-media production plan";b.addEventListener("click",()=>safe(async()=>{await request("/api/register",{project:id,policy:"mixed",aspect:"vertical"});await detail(id);notice("Plan registered. Rendering requires explicit local CLI approval.");}));parent.append(b);}for(const r of d.runs)item(parent,"Agent run",r.state+" · "+r.id);}
+async function safe(fn){try{await fn();}catch(e){notice(e.message||"Local studio unavailable");}}
+$("loginForm").addEventListener("submit",e=>{e.preventDefault();safe(async()=>{const code=$("code").value;$("code").value="";await request("/api/login",{code});await overview();});});
+$("logout").addEventListener("click",()=>safe(async()=>{await request("/api/logout",{});locked();notice("Signed out.");}));
+$("refresh").addEventListener("click",()=>safe(async()=>{await overview();if(selected)await detail(selected);}));
+for(const b of document.querySelectorAll("[data-view]"))b.addEventListener("click",()=>view(b.dataset.view));
+$("importForm").addEventListener("submit",e=>{e.preventDefault();safe(async()=>{const screenplay=JSON.parse($("script").value);const r=await request("/api/import",{screenplay,mode:$("mode").value});$("script").value="";view("projects");await overview();await detail(r.id);notice("New screenplay imported.");});});
+window.addEventListener("offline",()=>{locked();notice("Offline: private workspace data is unavailable.");});
+if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js").catch(()=>{});
+safe(overview);
