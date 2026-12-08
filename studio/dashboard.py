@@ -240,12 +240,17 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument("--root",default="workspace");p.add_argument("--port",type=int,default=8765)
-    x=p.parse_args();server=DashboardServer(x.root,x.port)
-    print("GENESIS local dashboard: "+server.origin,flush=True)
-    print("Owner access code (private; changes on restart): "+server.access_code,flush=True)
-    print("Loopback only. Do not publicly expose this server.",flush=True)
-    try:server.serve_forever()
-    except KeyboardInterrupt:pass
-    finally:server.server_close()
+    x=p.parse_args()
+    from .deployment import dashboard_lock
+    with dashboard_lock(x.root) as root:
+        server=DashboardServer(root,x.port)
+        print("GENESIS local dashboard: "+server.origin,flush=True)
+        print("Owner access code (private; changes on restart): "+server.access_code,flush=True)
+        print("Loopback only. Do not publicly expose this server.",flush=True)
+        try:server.serve_forever()
+        except KeyboardInterrupt:pass
+        finally:
+            server.server_close()
+            if server.worker.thread:server.worker.thread.join()
 
 if __name__=="__main__":main()
