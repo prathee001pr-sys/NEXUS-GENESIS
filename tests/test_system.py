@@ -3,6 +3,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 from PIL import Image
 from studio.production import ProductionStudio
 from studio.native_media import run
@@ -47,6 +48,22 @@ class SystemTests(unittest.TestCase):
         other=ProductionStudio(self.s.root)
         try:self.assertEqual(memory(other)["entries"][0]["run"],key)
         finally:other.db.close()
+    def test_changed_inputs_block_final_publish(self):
+        from studio import assembly
+        p=self.s.create("Fixture");self.s.add_scene(p,1,"Original synthetic image",.4)
+        img=self.root/"initial.png";Image.new("RGB",(32,32),"blue").save(img)
+        next_img=self.root/"changed.png";Image.new("RGB",(32,32),"red").save(next_img)
+        self.s.bind(p,1,"visual",self.s.import_media(img,"image"))
+        changed=self.s.import_media(next_img,"image")
+        real=assembly.run
+        def run_and_change(args,timeout=600):
+            r=real(args,timeout)
+            if "concat" in args:self.s.bind(p,1,"visual",changed)
+            return r
+        out=self.root/"movie.mp4"
+        with patch("studio.assembly.run",side_effect=run_and_change):
+            with self.assertRaisesRegex(ValueError,"inputs changed"):assembly.render(self.s,p,out,"square")
+        self.assertFalse(out.exists())
     def test_media_directory_symlink_rejected(self):
         external=self.root/"external";external.mkdir()
         (self.s.root/"media").symlink_to(external,target_is_directory=True)
