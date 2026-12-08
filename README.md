@@ -1,7 +1,11 @@
-# NEXUS GENESIS — Creator Studio (Batch 01–05 cumulative development)
+# NEXUS GENESIS — Creator Studio (Batch 01–18)
 Standalone local-first production prototype. 2026-12-07. Trading TITAN is not integrated or modified.
 
-## Status
+## Current baseline — Batch 18
+
+Start with [Quickstart](docs/QUICKSTART.md) and [Release verification](docs/RELEASE_READINESS.md). The local core includes a reviewed production workflow, offline Hindi eSpeak, real FFmpeg/OpenCV processing, five deterministic agent roles, bounded EVOLVE preferences, loopback PWA, and verified-workspace backup/restore. The new core CI target is 198 tests, with a real synthetic release demo artifact. Actual CPU Whisper execution has been verified; Hindi tiny/base sample recognition failed quality gates. GPU-dependent neural generation, natural voice, physical Android install and secure remote deployment are not certified. No weights or paid services are bundled. The material below is historical batch documentation; use the current checkpoint for status.
+
+## Historical status
 Cumulative Batch 01 + 02 code. Python 3.11+, standard library, FFmpeg and ffprobe required. Batch 01 CLI remains compatible. Batch 02 adds a separate advanced CLI and migrates the SQLite schema on open. No mandatory paid API. Model weights, upstream source checkouts, hosted AI access, GPU and real character outputs are NOT bundled. Actual AI generation remains unverified. See `docs/CHECKPOINT.md`, `docs/TEST_REPORT_BATCH02.txt` and `docs/upstreams.json`.
 
 ## Quick start (offline synthetic demo)
