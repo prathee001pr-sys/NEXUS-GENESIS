@@ -14,7 +14,11 @@ def render(studio,p,out,aspect='vertical'):
     report=studio.quality(p)
     if not report['ready_to_assemble']: raise ValueError('quality blockers: '+json.dumps(report['findings'],ensure_ascii=False))
     out.parent.mkdir(parents=True,exist_ok=True)
-    plan=studio.plan(p); total=sum(round(s['duration']*25) for s in plan['scenes'])/25
+    plan=studio.plan(p); documentary_review=None
+    if plan['mode']=='documentary':
+        from .documentary import require_review
+        documentary_review=require_review(studio,p)['digest']
+    total=sum(round(s['duration']*25) for s in plan['scenes'])/25
     with tempfile.TemporaryDirectory(prefix='studio-render-',dir=out.parent) as directory:
         work=Path(directory); files=[]
         for index,shot in enumerate(plan['scenes']):
@@ -42,5 +46,8 @@ def render(studio,p,out,aspect='vertical'):
         if abs(duration-total)>max(.15,len(files)*.05): raise ValueError(f'export duration mismatch: {duration} vs {total}')
         streams={s['codec_type']:s for s in meta['streams']}
         if streams.get('video',{}).get('width')!=w or streams['video'].get('height')!=h or 'audio' not in streams: raise ValueError('export media validation failed')
-        sha=digest_file(tmp);os.link(tmp,out)
-    return {'path':str(out),'sha256':sha,'duration':duration,'planned_duration':total,'width':w,'height':h,'shots':len(files),'quality':'technical assembly verified; creative quality not verified'}
+        sha=digest_file(tmp)
+        if documentary_review is not None and require_review(studio,p)['digest']!=documentary_review:
+            raise ValueError('documentary review changed during assembly')
+        os.link(tmp,out)
+    return {'path':str(out),'sha256':sha,'duration':duration,'planned_duration':total,'width':w,'height':h,'shots':len(files),'documentary_review_sha256':documentary_review,'quality':'technical assembly verified; creative quality not verified'}
