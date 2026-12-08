@@ -17,6 +17,7 @@ jobs:
       OLLAMA_NUM_PARALLEL: '1'
       OLLAMA_MAX_LOADED_MODELS: '1'
       CUDA_VISIBLE_DEVICES: ''
+      EXPECTED_MODEL_DIGEST: '65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -45,6 +46,7 @@ jobs:
           python -c 'import json; assert json.load(open("llm-evidence/server-version.json"))["version"]=="0.40.21"'
           ollama pull qwen2.5:1.5b
           curl --fail --silent http://127.0.0.1:11434/api/tags > llm-evidence/model-tags.json
+          python -c 'import json,os; rows=[x for x in json.load(open("llm-evidence/model-tags.json"))["models"] if x["name"]=="qwen2.5:1.5b"]; assert len(rows)==1 and rows[0]["digest"]==os.environ["EXPECTED_MODEL_DIGEST"], "model digest changed; review before inference"'
       - name: Generate actual reviewed structured screenplay
         run: |
           python -m studio.local_llm smoke qwen2.5:1.5b llm-evidence/draft.json
