@@ -1,0 +1,61 @@
+name: GENESIS actual local Ollama inference
+on:
+  push:
+    branches: [feature/native-media-engines]
+    paths:
+      - '.github/workflows/ollama-cpu-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ollama-cpu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      OLLAMA_HOST: '127.0.0.1:11434'
+      OLLAMA_NO_CLOUD: '1'
+      OLLAMA_NUM_PARALLEL: '1'
+      OLLAMA_MAX_LOADED_MODELS: '1'
+      CUDA_VISIBLE_DEVICES: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Download and verify official pinned Linux runtime
+        run: |
+          mkdir -p "$RUNNER_TEMP/ollama-runtime" "$RUNNER_TEMP/ollama-models" llm-evidence
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 420 --max-filesize 2000000000 \
+            'https://github.com/ollama/ollama/releases/download/v0.40.21/ollama-linux-amd64.tar.zst' \
+            -o "$RUNNER_TEMP/ollama.tar.zst"
+          echo "cd138f8e33433ad7d5c227859e7dc04f6333e69fb1ad1729da5d972602064d7b  $RUNNER_TEMP/ollama.tar.zst" | sha256sum -c -
+          tar --zstd -xf "$RUNNER_TEMP/ollama.tar.zst" -C "$RUNNER_TEMP/ollama-runtime"
+      - name: Start private CPU server and explicit model pull
+        run: |
+          export OLLAMA_MODELS="$RUNNER_TEMP/ollama-models"
+          export PATH="$RUNNER_TEMP/ollama-runtime/bin:$PATH"
+          ollama serve > "$RUNNER_TEMP/ollama-server.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/ollama.pid"
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:11434/api/version > llm-evidence/server-version.json; then break; fi
+            sleep 1
+          done
+          python -c 'import json; assert json.load(open("llm-evidence/server-version.json"))["version"]=="0.40.21"'
+          ollama pull qwen2.5:1.5b
+          curl --fail --silent http://127.0.0.1:11434/api/tags > llm-evidence/model-tags.json
+      - name: Generate actual reviewed structured screenplay
+        run: |
+          python -m studio.local_llm smoke qwen2.5:1.5b llm-evidence/draft.json
+      - name: Stop server
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/ollama.pid" ]; then kill "$(cat "$RUNNER_TEMP/ollama.pid")" || true; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ollama-cpu-evidence
+          path: llm-evidence/
+          if-no-files-found: warn
+          retention-days: 14
