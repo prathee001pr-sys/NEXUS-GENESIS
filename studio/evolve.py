@@ -34,7 +34,7 @@ def note(x):
     if not isinstance(x,str) or not x.strip() or len(x)>2000:raise ValueError("bounded review note required")
     return x.strip()
 
-def feedback(s,run,reviewer,scores,lesson,reviewed_sha):
+def feedback_plan(s,run,reviewer,scores,lesson):
     r=agent_status(s,run)
     if r["state"]!="released":raise ValueError("released production required")
     verified=verify_movie(s,package_path(s,run))
@@ -43,7 +43,10 @@ def feedback(s,run,reviewer,scores,lesson,reviewed_sha):
     for v in scores.values():rating(v)
     body={"run":run,"project":r["body"]["project"],"preview_sha256":r["result"]["preview_sha256"],
           "reviewer":reviewer_name(reviewer),"scores":scores,"lesson":note(lesson)}
-    key=sha(body)
+    return {"body":body,"sha256":sha(body)}
+
+def feedback(s,run,reviewer,scores,lesson,reviewed_sha):
+    p=feedback_plan(s,run,reviewer,scores,lesson);body=p["body"];key=p["sha256"]
     if key!=reviewed_sha:raise ValueError("feedback digest mismatch")
     with s.db:
         tables(s)
@@ -183,7 +186,9 @@ def main():
     a=sub.add_parser("rollback-plan");a.add_argument("reviewer")
     a=sub.add_parser("rollback");a.add_argument("reviewer");a.add_argument("sha256")
     a=sub.add_parser("suggest-edit");a.add_argument("asset");a.add_argument("options_json")
-    a=sub.add_parser("feedback");a.add_argument("run");a.add_argument("reviewer");a.add_argument("scores_json");a.add_argument("lesson");a.add_argument("sha256")
+    for cmd in ("feedback-plan","feedback"):
+        a=sub.add_parser(cmd);a.add_argument("run");a.add_argument("reviewer");a.add_argument("scores_json");a.add_argument("lesson")
+        if cmd=="feedback":a.add_argument("sha256")
     x=p.parse_args();s=ProductionStudio(x.root)
     try:
         if x.cmd=="profile":r=profile(s)
@@ -194,6 +199,7 @@ def main():
         elif x.cmd=="activate":r=activate(s,x.id,x.reviewer,x.sha256)
         elif x.cmd=="rollback-plan":r=rollback_plan(s,x.reviewer)
         elif x.cmd=="rollback":r=rollback(s,x.reviewer,x.sha256)
+        elif x.cmd=="feedback-plan":r=feedback_plan(s,x.run,x.reviewer,json.loads(Path(x.scores_json).read_text()),x.lesson)
         elif x.cmd=="feedback":r=feedback(s,x.run,x.reviewer,json.loads(Path(x.scores_json).read_text()),x.lesson,x.sha256)
         else:r=suggest_edit(s,x.asset,json.loads(Path(x.options_json).read_text()))
         print(json.dumps(r,ensure_ascii=False,indent=2))
