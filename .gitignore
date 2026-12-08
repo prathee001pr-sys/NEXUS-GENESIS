@@ -26,3 +26,13 @@ demo_batch02/
 *.mp3
 *.mov
 *.zip
+
+# Local release demo and private backup roots
+release_demo/
+demo_evidence/
+backups/
+restored/
+smoke-weights/
+base-weights/
+smoke-evidence/
+backup-manifest.json
