@@ -69,6 +69,9 @@ def generate(provider,record,reviewed_sha):
     raw=response["message"].get("content")
     if not isinstance(raw,str) or len(raw)>100000:raise ValueError("bounded response required")
     draft=parse(raw)
+    shot=draft["shots"][0] if len(draft["shots"])==1 else {}
+    if set(draft)!={"version","title","language","characters","shots"} or len(draft["characters"])!=1 or set(draft["characters"][0])!={"id","name","appearance","voice"} or set(shot)!={"number","duration","characters","location","visual","camera","lighting","emotion","dialogue"} or shot["characters"]!=[draft["characters"][0]["id"]] or len(shot["dialogue"])>1:
+        raise ValueError("draft violates single-shot schema")
     if len(draft["shots"])!=1 or draft["shots"][0]["duration"]!=5 or len(draft["characters"])!=1 or draft["language"].casefold()!=b["language"].casefold():
         raise ValueError("draft differs from reviewed scope")
     if identity(provider,b["identity"]["model"])!=b["identity"]:raise ValueError("model changed during inference")
