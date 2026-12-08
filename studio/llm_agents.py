@@ -79,8 +79,10 @@ def current(s,provider,record):
 def eligible(b,role):
     # A blocked production cannot recommend rendering. The quality role
     # may recommend fixing blockers, but not preview review until ready.
-    return [t for t in b["tasks"] if t["role"]==role and
+    tasks=[t for t in b["tasks"] if t["role"]==role and
             (b["ready"] or t["code"] not in ("render_reviewed_preview","inspect_preview_and_request_operator_review"))]
+    # Optional work cannot take priority over an assigned blocking task.
+    return [t for t in tasks if t["blocking"]] or tasks
 
 def decision(provider,b,role,previous):
     tasks=eligible(b,role);ids=[t["id"] for t in tasks]
