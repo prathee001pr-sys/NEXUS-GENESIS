@@ -16,9 +16,9 @@ class EvolveTests(unittest.TestCase):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
         self.root=Path(self.tmp.name);self.s=ProductionStudio(self.root/"workspace");self.addCleanup(self.s.db.close)
         self.options={"start_ms":0,"end_ms":400,"aspect":"square","fit":"contain","look":"neutral","audio":"discard"}
-    def pair(self,i,look="warm"):
+    def pair(self,i,look="mono"):
         path=self.root/f"source{i}.mp4"
-        run(["ffmpeg","-nostdin","-v","error","-f","lavfi","-i",f"color=c={['red','green','blue','yellow'][i]}:s=64x64:r=25","-t",".6".replace(".6","0.6"),"-threads","2","-c:v","libx264",path])
+        run(["ffmpeg","-nostdin","-v","error","-f","lavfi","-i",f"testsrc2=s={64+16*i}x64:r=25","-t",".6".replace(".6","0.6"),"-threads","2","-c:v","libx264",path])
         asset=self.s.import_media(path,"video")
         ids=[]
         for o in (self.options,{**self.options,"look":look}):
@@ -42,9 +42,9 @@ class EvolveTests(unittest.TestCase):
         self.assertTrue(p["body"]["eligible"]);self.assertEqual(p["body"]["mean_gain"],10)
         self.assertEqual(profile(self.s)["look"],"neutral")
         with self.assertRaisesRegex(ValueError,"approval mismatch"):activate(self.s,p["sha256"],"fixture","0"*64)
-        self.assertEqual(activate(self.s,p["sha256"],"fixture",p["sha256"])["look"],"warm")
+        self.assertEqual(activate(self.s,p["sha256"],"fixture",p["sha256"])["look"],"mono")
         suggestion=suggest_edit(self.s,pairs[0][0],self.options)
-        self.assertEqual(suggestion["plan"]["body"]["options"]["look"],"warm")
+        self.assertEqual(suggestion["plan"]["body"]["options"]["look"],"mono")
         self.assertEqual(self.options["look"],"neutral")
         with self.assertRaises(ValueError):activate(self.s,p["sha256"],"fixture",p["sha256"])
         rb=rollback_plan(self.s,"fixture")
