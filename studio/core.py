@@ -45,7 +45,7 @@ class Studio:
             if not s['image']: raise ValueError('scene has no image')
             path=self.root/'assets'/s['image']
             if hashlib.sha256(path.read_bytes()).hexdigest()!=s['digest']: raise ValueError('asset digest mismatch')
-            args+=['-loop','1','-framerate','25','-t',str(s['duration']),'-i',str(path)]
+            args+=['-loop','1','-framerate','25','-t',str(s['duration']),'-protocol_whitelist','file,pipe','-i',str(path)]
             filters.append(f'[{i}:v]scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=25,format=yuv420p,setpts=PTS-STARTPTS[v{i}]')
         filters.append(''.join(f'[v{i}]' for i in range(len(scenes)))+f'concat=n={len(scenes)}:v=1:a=0[out]')
         out.parent.mkdir(parents=True,exist_ok=True)
