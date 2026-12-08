@@ -75,6 +75,10 @@ class ProductionTests(unittest.TestCase):
         # Actual output receipt is based on a mock history and local file, not AI-generated.
         j=self.queue();pr=Mock();pr.submit.return_value='r';self.s.submit_job(j,pr);pr.history.return_value={'r':{'status':{'status_str':'success','completed':True},'outputs':{'1':{'images':[{'filename':'hero.png'}]}}}};self.s.poll_job(j,pr)
         with self.assertRaises(ValueError): self.s.accept_output(j,pr,vid,'video')
+        with self.assertRaisesRegex(ValueError,'occupied'):self.s.accept_output(j,pr,img,'image')
+        self.assertEqual(self.s.job(j)['state'],'remote_completed')
+        self.assertEqual(self.s.shot_assets(self.p,1)['visual']['sha256'],self.s.asset(i)['sha256'])
+        with self.s.db:self.s.db.execute("DELETE FROM shot_media WHERE project=? AND number=1 AND role='visual'",(self.p,))
         self.assertEqual(self.s.accept_output(j,pr,img,'image'),i);self.assertEqual(self.s.job(j)['state'],'accepted')
         self.s.asset(i)['path'].write_bytes(b'tampered');self.assertFalse(self.s.quality(self.p)['ready_to_assemble'])
     def test_incompatible_media_type(self):
