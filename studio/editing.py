@@ -158,12 +158,14 @@ def bind_variant(studio,key,project,number):
         studio.db.execute("INSERT INTO shot_media VALUES(?,?,'visual',?)",(project,number,v["asset"]))
     return {"project":project,"number":number,"asset":v["asset"],"variant":key}
 
-def transcript(studio,source,detection,recognition):
+def transcript(studio,source,detection,recognition, *, model_names=None, runtime_guard=None):
     a=studio.asset(source)
     if a["kind"]!="image":raise ValueError("OCR requires image asset")
+    runtime=runtime_guard() if runtime_guard is not None else None
     with tempfile.TemporaryDirectory() as d:
         out=Path(d)/"ocr.json"
-        receipt=ocr_image(a["path"],detection,recognition,out)
+        options={"model_names":model_names} if model_names is not None else {}
+        receipt=ocr_image(a["path"],detection,recognition,out,**options)
         if out.stat().st_size>8*1024*1024 or digest_file(out)!=receipt["sha256"]:raise ValueError("invalid OCR receipt")
         raw=json.loads(out.read_text(encoding="utf-8"))
     if raw.get("source_sha256")!=a["sha256"] or studio.asset(source)["sha256"]!=a["sha256"]:raise ValueError("OCR source mismatch")
@@ -173,6 +175,9 @@ def transcript(studio,source,detection,recognition):
         if set(line)!={"text","confidence"} or not isinstance(line["text"],str) or len(line["text"])>16000:raise ValueError("invalid OCR text")
         number(line["confidence"],0,1)
     body={"source":source,"source_sha256":a["sha256"],"lines":lines,"engine":"PaddleOCR"}
+    if runtime_guard is not None:
+        if runtime_guard()!=runtime:raise ValueError("OCR runtime changed")
+        body["runtime"]=runtime
     key=sha(body);table(studio)
     with studio.db:studio.db.execute("INSERT OR IGNORE INTO ocr_transcripts VALUES(?,?,?,'pending',NULL)",(key,source,canonical(body)))
     return {"id":key,"body":body,"low_confidence_lines":[i+1 for i,l in enumerate(lines) if l["confidence"]<.85],"state":"review_required"}
