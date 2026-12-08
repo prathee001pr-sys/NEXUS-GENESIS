@@ -47,6 +47,10 @@ def shot_plan(studio, project, number):
         prev = script["shots"][number-2]
         previous = {k: prev[k] for k in ("number","location","visual","lighting","characters")}
     prompt = studio.db.execute("SELECT prompt FROM scenes WHERE project=? AND number=?", (project, number)).fetchone()[0]
+    if previous is not None:
+        prompt += "\nPrevious shot continuity context (current shot instructions take priority): " + json.dumps(previous,ensure_ascii=False,sort_keys=True)
+    if len(prompt)>8000:
+        raise ValueError("shot prompt exceeds engine limit; shorten screenplay directions")
     body = {"project":project, "number":number, "screenplay_sha":sha(script),
             "shot":shot, "references":refs, "previous":previous, "prompt":prompt,
             "identity_quality":"not measured"}
