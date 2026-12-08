@@ -34,7 +34,7 @@ def run(args, timeout=600, cwd=None):
 
 def probe(path, kind):
     p = file_input(path)
-    r = subprocess.run(['ffprobe', '-v', 'error', '-show_streams', '-show_format', '-of', 'json', str(p)],
+    r = subprocess.run(['ffprobe', '-v', 'error', '-protocol_whitelist','file,pipe', '-show_streams', '-show_format', '-of', 'json', str(p)],
                        capture_output=True, check=True, timeout=30)
     data = json.loads(r.stdout)
     if not any(s.get('codec_type') == kind for s in data.get('streams', [])):
