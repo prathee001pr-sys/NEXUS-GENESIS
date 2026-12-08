@@ -27,18 +27,20 @@ class ProductionStudio(Studio):
         CREATE TABLE IF NOT EXISTS job_events(seq INTEGER PRIMARY KEY AUTOINCREMENT, job TEXT NOT NULL REFERENCES jobs(id), state TEXT NOT NULL, details TEXT NOT NULL, ts REAL NOT NULL);
         CREATE TABLE IF NOT EXISTS job_results(job TEXT PRIMARY KEY REFERENCES jobs(id), asset TEXT NOT NULL REFERENCES media_assets(id), history_sha TEXT NOT NULL);
         ''')
-    def import_screenplay(self,raw,mode='drama'):
+    def _insert_screenplay(self,raw,mode='drama'):
+        # Caller owns transaction; allows atomic import with linked provenance.
         body=validate(raw)
         if mode not in ('drama','documentary','music'): raise ValueError('invalid mode')
         p=uuid.uuid4().hex; serialized=canonical(body)
-        with self.db:
-            self.db.execute('INSERT INTO projects VALUES(?,?,?)',(p,body['title'],mode))
-            self.db.execute('INSERT INTO screenplays VALUES(?,?,?)',(p,serialized,hashlib.sha256(serialized.encode()).hexdigest()))
-            for c in body['characters']:
-                self.db.execute('INSERT INTO characters VALUES(?,?,?)',(p,c['id'],canonical(c)))
-            for s in body['shots']:
-                self.db.execute('INSERT INTO scenes VALUES(?,?,?,?,NULL,NULL)',(p,s['number'],prompt_for(s,body['characters'],body.get('style','')),s['duration']))
+        self.db.execute('INSERT INTO projects VALUES(?,?,?)',(p,body['title'],mode))
+        self.db.execute('INSERT INTO screenplays VALUES(?,?,?)',(p,serialized,hashlib.sha256(serialized.encode()).hexdigest()))
+        for c in body['characters']:
+            self.db.execute('INSERT INTO characters VALUES(?,?,?)',(p,c['id'],canonical(c)))
+        for s in body['shots']:
+            self.db.execute('INSERT INTO scenes VALUES(?,?,?,?,NULL,NULL)',(p,s['number'],prompt_for(s,body['characters'],body.get('style','')),s['duration']))
         return p
+    def import_screenplay(self,raw,mode='drama'):
+        with self.db: return self._insert_screenplay(raw,mode)
     def screenplay(self,p):
         row=self.db.execute('SELECT body,digest FROM screenplays WHERE project=?',(p,)).fetchone()
         if not row: raise ValueError('no structured screenplay')
