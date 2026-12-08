@@ -4,7 +4,7 @@ import json
 import math
 import tempfile
 from pathlib import Path
-from PIL import Image, ImageEnhance, ImageOps, ImageFilter
+from PIL import Image, ImageEnhance, ImageOps
 
 from .production import ProductionStudio, digest_file, probe as media_probe, canonical
 from .documentary import sha
@@ -183,7 +183,11 @@ def get_transcript(studio,key):
     if not row:raise ValueError("unknown transcript")
     body=json.loads(row[0])
     if sha(body)!=key or studio.asset(body["source"])["sha256"]!=body["source_sha256"]:raise ValueError("OCR record integrity mismatch")
-    return body,row[1],json.loads(row[2]) if row[2] else None
+    review=None
+    if row[2]:
+        envelope=json.loads(row[2]);review=envelope["body"]
+        if sha(review)!=envelope["sha256"] or review["source_record"]!=key:raise ValueError("OCR review integrity mismatch")
+    return body,row[1],review
 
 def approve_transcript(studio,key,reviewer,corrections,reviewed_sha):
     body,state,_=get_transcript(studio,key);reviewer=reviewer_name(reviewer)
@@ -192,7 +196,7 @@ def approve_transcript(studio,key,reviewer,corrections,reviewed_sha):
     review={"source_record":key,"reviewer":reviewer,"transcription":corrections}
     if sha(review)!=reviewed_sha:raise ValueError("transcript approval digest mismatch")
     with studio.db:
-        if studio.db.execute("UPDATE ocr_transcripts SET state='accepted',review=? WHERE id=? AND state='pending'",(canonical(review),key)).rowcount!=1:raise ValueError("transcript state conflict")
+        if studio.db.execute("UPDATE ocr_transcripts SET state='accepted',review=? WHERE id=? AND state='pending'",(canonical({"body":review,"sha256":reviewed_sha}),key)).rowcount!=1:raise ValueError("transcript state conflict")
     return {"id":key,"review_sha256":reviewed_sha,"state":"accepted"}
 
 def export_transcript(studio,key,output):
@@ -216,6 +220,7 @@ def main():
     a=sub.add_parser("status");a.add_argument("id")
     a=sub.add_parser("ocr");a.add_argument("source");a.add_argument("detection");a.add_argument("recognition")
     a=sub.add_parser("ocr-approve");a.add_argument("id");a.add_argument("reviewer");a.add_argument("corrections_json");a.add_argument("sha256")
+    a=sub.add_parser("ocr-digest");a.add_argument("id");a.add_argument("reviewer");a.add_argument("corrections_json")
     a=sub.add_parser("ocr-export");a.add_argument("id");a.add_argument("output")
     x=p.parse_args();s=ProductionStudio(x.root)
     try:
@@ -227,6 +232,9 @@ def main():
         elif x.cmd=="status":r=variant(s,x.id)
         elif x.cmd=="ocr":r=transcript(s,x.source,x.detection,x.recognition)
         elif x.cmd=="ocr-approve":r=approve_transcript(s,x.id,x.reviewer,json.loads(Path(x.corrections_json).read_text()),x.sha256)
+        elif x.cmd=="ocr-digest":
+            get_transcript(s,x.id)
+            r={"sha256":sha({"source_record":x.id,"reviewer":reviewer_name(x.reviewer),"transcription":json.loads(Path(x.corrections_json).read_text())})}
         else:r=export_transcript(s,x.id,x.output)
         print(json.dumps(r,ensure_ascii=False,indent=2))
     finally:s.db.close()
