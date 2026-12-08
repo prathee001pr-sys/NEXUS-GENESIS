@@ -6,6 +6,8 @@ on:
       - '.github/workflows/ollama-cpu-smoke.yml'
       - 'studio/llm_agents.py'
       - 'scripts/llm_agents_smoke.py'
+      - 'studio/draft_workflow.py'
+      - 'scripts/ai_draft_preview_smoke.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -59,6 +61,8 @@ jobs:
           python -m pip install -r requirements-core.txt
           python -m pip check
           python -m scripts.llm_agents_smoke qwen2.5:1.5b llm-evidence/agent-advice.json
+      - name: Actual LLM draft to synthetic movie with restored provenance
+        run: python -m scripts.ai_draft_preview_smoke qwen2.5:1.5b llm-evidence/draft-preview
       - name: Stop server
         if: always()
         run: |
