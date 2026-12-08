@@ -65,7 +65,7 @@ class DocumentaryResearchTests(unittest.TestCase):
         with patch("studio.footage.open_url") as opening:
             with self.assertRaisesRegex(ValueError,"digest mismatch"):retrieve(self.s,self.project,1,c,"0"*64)
             opening.assert_not_called()
-        with patch("studio.footage.open_url",return_value=Response(data)):
+        with patch("studio.footage.api",return_value={"query":{"pages":[self.page(data)]}}), patch("studio.footage.open_url",return_value=Response(data)):
             r=retrieve(self.s,self.project,1,c,sha(c))
         self.assertEqual(r["state"],"pending");self.assertNotIn("visual",self.s.shot_assets(self.project,1))
         with self.assertRaisesRegex(ValueError,"digest mismatch"):attach_reviewed(self.s,r["id"],"0"*64,"fixture","credit","note")
@@ -73,6 +73,11 @@ class DocumentaryResearchTests(unittest.TestCase):
         self.assertEqual(self.s.shot_assets(self.project,1)["visual"]["sha256"],r["sha256"])
         self.assertEqual(a["review"]["license_url"],c["license_url"])
         with self.assertRaises(ValueError):attach_reviewed(self.s,r["id"],r["sha256"],"fixture","credit","note")
+    def test_changed_source_metadata_blocks_download(self):
+        c=candidate(self.page());changed=self.page();changed["imageinfo"][0]["extmetadata"]["Artist"]["value"]="Changed artist"
+        with patch("studio.footage.api",return_value={"query":{"pages":[changed]}}), patch("studio.footage.open_url") as opening:
+            with self.assertRaisesRegex(ValueError,"metadata changed"):retrieve(self.s,self.project,1,c,sha(c))
+            opening.assert_not_called()
     def test_source_claim_export(self):
         source=self.source();r=self.review(self.claim(source))
         result=export_claims(self.s,self.project,[r["id"]])
