@@ -36,3 +36,7 @@ smoke-weights/
 base-weights/
 smoke-evidence/
 backup-manifest.json
+
+llm-evidence/
+ollama-models/
+ollama-runtime/
