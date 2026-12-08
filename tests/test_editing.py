@@ -87,6 +87,14 @@ class EditingTests(unittest.TestCase):
         r=self.ocr()
         with self.assertRaises(ValueError):approve_transcript(self.s,r["id"],"fixture",["only one"],"0"*64)
         with self.assertRaisesRegex(ValueError,"digest mismatch"):approve_transcript(self.s,r["id"],"fixture",["one","two"],"0"*64)
+    def test_ocr_tampered_review_rejected(self):
+        r=self.ocr();corrections=["नमस्ते","Example"]
+        review={"source_record":r["id"],"reviewer":"fixture","transcription":corrections}
+        approve_transcript(self.s,r["id"],"fixture",corrections,sha(review))
+        raw=self.s.db.execute("SELECT review FROM ocr_transcripts WHERE id=?",(r["id"],)).fetchone()[0]
+        envelope=json.loads(raw);envelope["body"]["transcription"][1]="changed"
+        with self.s.db:self.s.db.execute("UPDATE ocr_transcripts SET review=? WHERE id=?",(json.dumps(envelope),r["id"]))
+        with self.assertRaisesRegex(ValueError,"review integrity"):export_transcript(self.s,r["id"],self.root/"out.txt")
     def test_ocr_rejects_changed_source(self):
         r=self.ocr();self.s.asset(self.aid)["path"].write_bytes(b"changed")
         with self.assertRaisesRegex(ValueError,"integrity"):approve_transcript(self.s,r["id"],"fixture",["one","two"],"0"*64)
