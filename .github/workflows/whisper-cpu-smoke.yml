@@ -1,0 +1,56 @@
+name: GENESIS actual CPU Whisper smoke
+on:
+  push:
+    branches: [feature/native-media-engines]
+    paths:
+      - '.github/workflows/whisper-cpu-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  whisper-cpu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      HF_HUB_OFFLINE: '1'
+      TRANSFORMERS_OFFLINE: '1'
+      CUDA_VISIBLE_DEVICES: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install isolated CPU dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg espeak-ng
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.5.1
+          python -m pip install numpy==2.2.6 numba==0.61.2 tiktoken==0.9.0 more-itertools==10.7.0 tqdm==4.67.1
+          python -m pip install --no-deps 'git+https://github.com/openai/whisper.git@86098128c0b4f24f0e2aa2994de830614b474227'
+      - name: Download exact official multilingual tiny checkpoint and verify
+        run: |
+          mkdir -p smoke-weights smoke-evidence
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 240 --max-filesize 100000000 \
+            'https://openaipublic.azureedge.net/main/whisper/models/65147644a518d12f04e32d6f3b26facc3f8dd46e5390956a9424a650c0ce22b9/tiny.pt' \
+            -o smoke-weights/tiny.pt
+          echo '65147644a518d12f04e32d6f3b26facc3f8dd46e5390956a9424a650c0ce22b9  smoke-weights/tiny.pt' | sha256sum -c -
+      - name: Actual CPU inference (no mocks)
+        run: |
+          python -m studio.runtime preflight > smoke-evidence/preflight.json
+          python -m studio.runtime manifest smoke-weights whisper 'https://github.com/openai/whisper/tree/86098128c0b4f24f0e2aa2994de830614b474227' 'Official pinned tiny checkpoint; MIT upstream; synthetic speech test only' > smoke-evidence/model.json
+          SHA=$(python -c 'import json;print(json.load(open("smoke-evidence/model.json"))["sha256"])')
+          python -m studio.runtime whisper-smoke smoke-weights smoke-evidence/model.json "$SHA" smoke-evidence/english.srt --language en > smoke-evidence/english.json
+          cat smoke-evidence/english.json
+          python -m studio.runtime whisper-smoke smoke-weights smoke-evidence/model.json "$SHA" smoke-evidence/hindi.srt --language hi > smoke-evidence/hindi.json
+          cat smoke-evidence/hindi.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: whisper-cpu-evidence
+          path: smoke-evidence/
+          if-no-files-found: warn
+          retention-days: 14
