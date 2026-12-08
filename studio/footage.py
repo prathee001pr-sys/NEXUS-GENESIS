@@ -20,9 +20,7 @@ from .native_attach import existing_slot
 
 API="https://commons.wikimedia.org/w/api.php"
 MAX_BYTES=100*1024*1024
-MIMES={"video/webm":".webm","video/mp4":".mp4","video/ogg":".ogv"}
-# The existing media import supports WebM and MP4. Ogg is intentionally not accepted.
-MIMES.pop("video/ogg")
+MIMES={"video/webm":".webm","video/mp4":".mp4"}
 LICENSES={
     "https://creativecommons.org/licenses/by/4.0/":"CC BY 4.0",
     "https://creativecommons.org/licenses/by/3.0/":"CC BY 3.0",
@@ -152,6 +150,12 @@ def retrieve(studio,project,number,c,reviewed_sha):
     table(studio)
     if studio.db.execute("SELECT 1 FROM documentary_footage WHERE id=?",(key,)).fetchone():
         raise ValueError("candidate already retrieved; inspect existing asset")
+    # Recheck exact source metadata before fetching: caller-supplied license claims are not authoritative.
+    fresh=api({"action":"query","format":"json","formatversion":2,"titles":c["title"],
+               "prop":"imageinfo","iiprop":"url|mime|size|sha1|extmetadata","iilimit":1,
+               "iiextmetadatalanguage":"en"}).get("query",{}).get("pages",[])
+    if not isinstance(fresh,list) or len(fresh)!=1 or candidate(fresh[0])!=c:
+        raise ValueError("Commons source metadata changed; review candidate again")
     with tempfile.TemporaryDirectory() as d:
         path=Path(d)/("footage"+MIMES[c["mime"]])
         fetch(c,path)
