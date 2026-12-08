@@ -33,6 +33,7 @@ class NativeTests(unittest.TestCase):
             for n in ('generate.py','hero.png','weights.bin'): (p/n).write_bytes(b'fixture')
             cmd=wan_command(p,p,p/'hero.png','same fictional hero',p/'out.mp4',7)
             self.assertEqual(cmd[cmd.index('--task')+1],'ti2v-5B')
+            self.assertIn('--convert_model_dtype',cmd)
             self.assertEqual(cmd[cmd.index('--base_seed')+1],'7')
             with self.assertRaises(ValueError): wan_command(p,p,p/'hero.png','',p/'out.mp4',7)
     def test_whisper_requires_local_model(self):
