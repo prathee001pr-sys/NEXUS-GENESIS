@@ -196,7 +196,7 @@ def motion(studio, take_id, reviewed_sha, checkout, checkpoint, seed, look="neut
             if look!="neutral":
                 graded = work/"graded.mp4"
                 grade(current,graded,look); current=graded
-            if frame_fit is not None:
+            if frame_fit is not None and (muse is not None or look!="neutral"):
                 final=work/"final.mp4";frame_fit(current,final,body["shot"]["duration"]);current=final
             if runtime_guard is not None and runtime_guard()!=runtime:
                 raise ValueError("runtime changed during generation")
