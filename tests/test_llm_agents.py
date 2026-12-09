@@ -136,4 +136,26 @@ class LLMAdvisoryTests(unittest.TestCase):
         p=self.evaluation_pair();e.record(self.s,p,p["sha256"])
         with self.s.db:self.s.db.execute("UPDATE advice_evaluations SET body='{}'")
         with self.assertRaisesRegex(ValueError,"integrity"):e.summary(self.s)
+    def test_explicit_resume_preserves_completed_roles(self):
+        from studio import production_upgrade as u
+        p=self.plan();self.fail_at=3
+        with self.assertRaises(TimeoutError):execute(self.s,self.provider,p,p["sha256"])
+        before=status(self.s,p["sha256"])["steps"]
+        r=u.resume_plan(self.s,self.provider,p["sha256"],"fixture")
+        self.assertEqual(r["body"]["remaining"],list(ROLES[2:]))
+        self.fail_at=None
+        final=u.resume_advice(self.s,self.provider,r,r["sha256"])
+        self.assertEqual(final["steps"][:2],before)
+        self.assertEqual(len(self.contexts),6)
+        self.assertEqual(final["state"],"review_required")
+        self.assertFalse(final["result"]["body"]["deterministic_ready"])
+        with self.assertRaises(ValueError):u.resume_advice(self.s,self.provider,r,r["sha256"])
+    def test_resume_changed_model_refused(self):
+        from studio import production_upgrade as u
+        p=self.plan();self.fail_at=2
+        with self.assertRaises(TimeoutError):execute(self.s,self.provider,p,p["sha256"])
+        r=u.resume_plan(self.s,self.provider,p["sha256"],"fixture")
+        self.digest="b"*64
+        with self.assertRaisesRegex(ValueError,"context changed"):u.resume_advice(self.s,self.provider,r,r["sha256"])
+        self.assertEqual(len(self.contexts),2)
 if __name__=="__main__":unittest.main()

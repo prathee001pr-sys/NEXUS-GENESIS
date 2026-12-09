@@ -108,14 +108,17 @@ def fail(studio, take):
     with studio.db:
         studio.db.execute("UPDATE cinematic_takes SET state='needs_review' WHERE id=? AND state='running'", (take,))
 
-def keyframe(studio, project, number, model, seed, reviewed_sha):
+def keyframe(studio, project, number, model, seed, reviewed_sha, *, model_guard=None):
     body = review_plan(studio, project, number, reviewed_sha)
     if type(seed) is not int or not 0<=seed<2**31:
         raise ValueError("invalid seed")
     root = Path(model).resolve(strict=True)
     model_index = digest_file(root/"model_index.json")
     # No private filesystem paths stored in take receipts.
-    take = reserve(studio, {"body":body,"sha256":reviewed_sha},"keyframe",{"seed":seed,"model_index_sha":model_index})
+    binding = model_guard() if model_guard else None
+    request = {"seed":seed,"model_index_sha":model_index}
+    if binding is not None:request["model_binding"]=binding
+    take = reserve(studio, {"body":body,"sha256":reviewed_sha},"keyframe",request)
     try:
         refs = [studio.asset(r["asset"])["path"] for r in body["references"]]
         with tempfile.TemporaryDirectory() as d:
@@ -125,8 +128,12 @@ def keyframe(studio, project, number, model, seed, reviewed_sha):
             expected = [x["sha256"] for x in body["references"]]
             if r.get("reference_sha256") != expected or r.get("model_index_sha256") != model_index:
                 raise ValueError("generation input provenance mismatch")
-            return finish(studio,take,out,"image",{"sha256":r["sha256"],"engine":"FLUX.2 Klein",
-                "references":expected,"model_index_sha256":model_index,"identity_quality":"not measured"})
+            if model_guard and model_guard()!=binding:
+                raise ValueError("model binding changed during generation")
+            receipt={"sha256":r["sha256"],"engine":"FLUX.2 Klein",
+                "references":expected,"model_index_sha256":model_index,"identity_quality":"not measured"}
+            if binding is not None:receipt["model_binding"]=binding
+            return finish(studio,take,out,"image",receipt)
     except Exception:
         fail(studio,take)
         raise
@@ -223,6 +230,9 @@ def accept(studio,take_id,reviewed_sha, *, operator_review=None):
     asset=studio.asset(take["asset"])
     if asset["sha256"]!=reviewed_sha or reviewed_sha!=take["receipt"]["sha256"]:
         raise ValueError("reviewed take digest mismatch")
+    if take["kind"]=="keyframe" and take["request"].get("model_binding") is not None:
+        from .production_upgrade import validate_keyframe_review
+        validate_keyframe_review(studio,take_id,operator_review)
     if take["request"].get("runtime") is not None:
         from .motion_review import validate_review
         validate_review(studio,take_id,operator_review)

@@ -174,5 +174,49 @@ class CinematicTests(unittest.TestCase):
                 keyframe(self.s,self.project,1,self.model,7,plan["sha256"])
             f.assert_not_called()
 
+    def test_model_bound_keyframe_review_and_no_gpu(self):
+        from studio import production_upgrade as u
+        from studio.runtime import manifest
+        self.approve_ref()
+        inv=manifest(self.model,"flux","https://example.org/model","fixture")
+        p=u.keyframe_plan(self.s,self.project,1,self.model,inv,7)
+        with patch.object(u,"cuda_probe",return_value={"available":False}),patch("studio.cinematic.flux_image") as f:
+            with self.assertRaisesRegex(RuntimeError,"CUDA"):u.generate_keyframe(self.s,self.model,inv,p,p["sha256"])
+            f.assert_not_called()
+        with patch.object(u,"cuda_probe",return_value={"available":True,"compute_pass":True,"bf16":True}),patch("studio.cinematic.flux_image",side_effect=self.fake_flux):
+            t=u.generate_keyframe(self.s,self.model,inv,p,p["sha256"])
+        self.assertEqual(t["receipt"]["model_binding"]["model_manifest_sha256"],inv["sha256"])
+        with self.assertRaisesRegex(ValueError,"explicit keyframe review"):accept(self.s,t["id"],t["receipt"]["sha256"])
+        with self.assertRaisesRegex(ValueError,"every cast"):u.keyframe_review(self.s,t["id"],"owner",{},"fixture")
+        r=u.keyframe_review(self.s,t["id"],"owner",{"arjun":{"identity":"pass","wardrobe":"pass","placement":"pass"}},"fixture")
+        self.assertEqual(u.accept_keyframe(self.s,r,r["sha256"])["state"],"accepted")
+
+    def test_model_snapshot_change_during_keyframe(self):
+        from studio import production_upgrade as u
+        from studio.runtime import manifest
+        self.approve_ref()
+        inv=manifest(self.model,"flux","https://example.org/model","fixture")
+        p=u.keyframe_plan(self.s,self.project,1,self.model,inv,7)
+        def change(*args,**kwargs):
+            r=self.fake_flux(*args,**kwargs)
+            (self.model/"weights.fixture").write_text("changed")
+            return r
+        with patch.object(u,"cuda_probe",return_value={"available":True,"compute_pass":True,"bf16":True}),patch("studio.cinematic.flux_image",side_effect=change):
+            with self.assertRaisesRegex(ValueError,"inventory changed"):u.generate_keyframe(self.s,self.model,inv,p,p["sha256"])
+        self.assertEqual(self.s.db.execute("SELECT state FROM cinematic_takes").fetchone()[0],"needs_review")
+
+    def test_duplicate_reference_for_two_characters(self):
+        from studio import production_upgrade as u
+        from studio.runtime import manifest
+        script=self.s.screenplay(self.project)
+        script["characters"].append({"id":"maya","name":"Maya","appearance":"Adult woman","voice":"Hindi"})
+        script["shots"][0]["characters"].append("maya")
+        self.project=self.s.import_screenplay(script)
+        self.approve_ref()
+        r=candidate(self.s,self.project,"maya","front",self.img,{"sha256":digest_file(self.img)})
+        accept_reference(self.s,r["candidate"],r["sha256"])
+        inv=manifest(self.model,"flux","https://example.org/model","fixture")
+        with self.assertRaisesRegex(ValueError,"distinct cast"):u.keyframe_plan(self.s,self.project,1,self.model,inv,7)
+
 if __name__=="__main__":
     unittest.main()

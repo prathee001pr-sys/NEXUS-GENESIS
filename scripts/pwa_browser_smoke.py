@@ -29,6 +29,8 @@ def main():
                 page.locator("#script").fill(json.dumps(script))
                 page.get_by_role("button",name="Import new project").click()
                 expect(page.get_by_role("button",name="Upload to empty slot")).to_be_visible()
+                page.get_by_role("button",name="Inspect cinematic readiness").click()
+                expect(page.get_by_text("Unresolved local inputs",exact=True)).to_be_visible()
                 png=io.BytesIO();Image.new("RGB",(64,64),"blue").save(png,format="PNG")
                 for n in ("1","2"):
                     page.get_by_label("Shot",exact=True).select_option(n)

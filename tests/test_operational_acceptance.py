@@ -93,4 +93,17 @@ class OperationalTests(unittest.TestCase):
         self.assertAlmostEqual(result["roles"]["director"]["mean_project_gain"],9.667)
         self.assertFalse(result["eligible_for_manual_review"])
 
+    def test_voice_binding_requires_review_and_matches_actual_asset(self):
+        from studio import production_upgrade as u
+        with self.assertRaisesRegex(ValueError,"reviewed narration"):u.voice_binding(self.s,self.p,1)
+        d=self.voice();r=self.review(d);op.attach_voice(self.s,r,r["sha256"])
+        self.assertEqual(u.voice_binding(self.s,self.p,1)["review_sha256"],r["sha256"])
+        with self.s.db:self.s.db.execute("UPDATE performance_reviews SET body='{}'")
+        with self.assertRaisesRegex(ValueError,"integrity"):u.voice_binding(self.s,self.p,1)
+    def test_project_readiness_is_not_release_authority(self):
+        from studio import production_upgrade as u
+        r=u.project_readiness(self.s,self.p)
+        self.assertFalse(r["inputs_reviewed"])
+        self.assertFalse(r["release_authorized"])
+        self.assertEqual(r["shots"][0]["voice"],"missing_or_unverified")
 if __name__=="__main__":unittest.main()

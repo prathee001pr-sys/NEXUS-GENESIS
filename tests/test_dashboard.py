@@ -53,6 +53,16 @@ class DashboardTests(unittest.TestCase):
         _,_,raw=self.req("/sw.js")
         self.assertIn(b"SHELL.includes",raw);self.assertNotIn(b"/api/",raw)
         self.assertEqual(self.req("/../production.py")[0],404)
+    def test_owner_cinematic_readiness(self):
+        self.assertEqual(self.req("/api/readiness?id="+"0"*32)[0],401)
+        self.login();p=self.import_project()
+        status,h,raw=self.req("/api/readiness?id="+p)
+        self.assertEqual(status,200)
+        self.assertEqual(h["Cache-Control"],"no-store")
+        report=json.loads(raw)
+        self.assertFalse(report["release_authorized"])
+        self.assertEqual(len(report["shots"]),2)
+        self.assertEqual(self.req("/api/readiness?id=../private")[0],400)
     def test_unauthenticated_data_and_import(self):
         self.assertEqual(self.req("/api/overview")[0],401)
         self.assertEqual(self.req("/api/import",{"screenplay":self.script,"mode":"drama"})[0],401)
