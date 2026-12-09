@@ -90,4 +90,21 @@ class LLMAdvisoryTests(unittest.TestCase):
         p=self.plan();execute(self.s,self.provider,p,p["sha256"])
         with self.s.db:self.s.db.execute("UPDATE llm_advice_steps SET payload='{}' WHERE run=? AND role='director'",(p["sha256"],))
         with self.assertRaisesRegex(ValueError,"step integrity"):status(self.s,p["sha256"])
+    def test_director_research_context_and_tasks(self):
+        p=self.plan();r=execute(self.s,self.provider,p,p["sha256"])
+        self.assertEqual(p["body"]["advice_revision"],2)
+        self.assertEqual(r["steps"][0]["decision"]["task_id"],"director-review")
+        self.assertEqual(r["steps"][1]["decision"]["task_id"],"research-scope")
+        self.assertIn("story_context",self.contexts[0])
+        self.assertIn("story_context",self.contexts[1])
+        self.assertNotIn("story_context",self.contexts[2])
+        self.assertFalse(r["result"]["body"]["deterministic_ready"])
+    def test_legacy_revision_remains_valid(self):
+        p=plan(self.s,self.provider,self.project,"fixture:1","mixed","square",revision=1)
+        self.assertNotIn("advice_revision",p["body"])
+        r=execute(self.s,self.provider,p,p["sha256"])
+        self.assertEqual(r["steps"][0]["decision"]["task_id"],"none")
+    def test_revision_validation(self):
+        for x in (0,3,True):
+            with self.assertRaises(ValueError):plan(self.s,self.provider,self.project,"fixture:1",revision=x)
 if __name__=="__main__":unittest.main()
