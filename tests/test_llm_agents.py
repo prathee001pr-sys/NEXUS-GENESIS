@@ -107,4 +107,33 @@ class LLMAdvisoryTests(unittest.TestCase):
     def test_revision_validation(self):
         for x in (0,3,True):
             with self.assertRaises(ValueError):plan(self.s,self.provider,self.project,"fixture:1",revision=x)
+    def evaluation_pair(self):
+        from studio import advice_evaluation as e
+        a=plan(self.s,self.provider,self.project,"fixture:1","mixed","square",revision=1)
+        b=self.plan()
+        execute(self.s,self.provider,a,a["sha256"]);execute(self.s,self.provider,b,b["sha256"])
+        scores={"director":{"baseline":40,"candidate":65},"research":{"baseline":50,"candidate":60}}
+        return e.pair(self.s,a["sha256"],b["sha256"],"fixture",scores,"Synthetic ratings only")
+    def test_matched_evaluation_summary(self):
+        from studio import advice_evaluation as e
+        p=self.evaluation_pair()
+        with self.assertRaisesRegex(ValueError,"approval mismatch"):e.record(self.s,p,"0"*64)
+        e.record(self.s,p,p["sha256"])
+        result=e.summary(self.s)
+        self.assertEqual(result["cases"],1);self.assertEqual(result["roles"]["director"]["mean_gain"],25)
+        self.assertFalse(result["sufficient_for_review"])
+        import sqlite3
+        with self.assertRaises(sqlite3.IntegrityError):e.record(self.s,p,p["sha256"])
+    def test_evaluation_unmatched_rejected(self):
+        from studio import advice_evaluation as e
+        p=self.evaluation_pair();b=p["body"]
+        q=plan(self.s,self.provider,self.project,"fixture:1","motion","square",revision=2)
+        execute(self.s,self.provider,q,q["sha256"])
+        with self.assertRaisesRegex(ValueError,"matched advice context"):
+            e.pair(self.s,b["baseline"],q["sha256"],"fixture",b["scores"],"Mismatch")
+    def test_evaluation_tamper_detected(self):
+        from studio import advice_evaluation as e
+        p=self.evaluation_pair();e.record(self.s,p,p["sha256"])
+        with self.s.db:self.s.db.execute("UPDATE advice_evaluations SET body='{}'")
+        with self.assertRaisesRegex(ValueError,"integrity"):e.summary(self.s)
 if __name__=="__main__":unittest.main()
