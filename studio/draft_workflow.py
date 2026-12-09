@@ -32,7 +32,7 @@ def generate(s,provider,record,approved):
     if not isinstance(record,dict) or set(record)!={"body","sha256"} or record["sha256"]!=approved or sha(record["body"])!=approved:
         raise ValueError("draft approval mismatch")
     b=record["body"]
-    if local_llm.plan(provider,b["identity"]["model"],b["idea"],b["language"],b["seed"])!=record:
+    if local_llm.plan(provider,b["identity"]["model"],b["idea"],b["language"],b["seed"],b.get("shot_count",1))!=record:
         raise ValueError("draft plan changed")
     tables(s)
     with s.db:
@@ -74,7 +74,7 @@ def recent(s):
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument("--root",default="workspace")
     sub=p.add_subparsers(dest="cmd",required=True)
-    a=sub.add_parser("plan");a.add_argument("model");a.add_argument("idea");a.add_argument("--language",choices=["English","Hindi"],default="English")
+    a=sub.add_parser("plan");a.add_argument("model");a.add_argument("idea");a.add_argument("--language",choices=["English","Hindi"],default="English");a.add_argument("--shots",type=int,choices=range(1,5),default=1)
     a=sub.add_parser("generate");a.add_argument("plan_json");a.add_argument("sha256")
     a=sub.add_parser("status");a.add_argument("id")
     a=sub.add_parser("review");a.add_argument("id");a.add_argument("reviewer")
@@ -83,7 +83,7 @@ def main():
     x=p.parse_args();s=ProductionStudio(x.root)
     def read(path):return json.loads(Path(path).read_text(encoding="utf-8"))
     try:
-        if x.cmd=="plan":r=local_llm.plan(Ollama(),x.model,x.idea,x.language)
+        if x.cmd=="plan":r=local_llm.plan(Ollama(),x.model,x.idea,x.language,shot_count=x.shots)
         elif x.cmd=="generate":r=generate(s,Ollama(),read(x.plan_json),x.sha256)
         elif x.cmd=="status":r=status(s,x.id)
         elif x.cmd=="review":r=review_plan(s,x.id,x.reviewer)
