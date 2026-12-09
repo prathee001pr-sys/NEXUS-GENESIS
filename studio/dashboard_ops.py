@@ -9,7 +9,7 @@ import tempfile
 import threading
 from pathlib import Path
 from .production import ProductionStudio
-from . import agents,llm_agents,evolve
+from . import agents,llm_agents,evolve,draft_workflow,local_llm
 from .documentary import sha
 from .movie import load_preview,verify_movie
 from .providers import Ollama
@@ -114,3 +114,18 @@ def byte_range(value,length):
     start=int(a);end=min(int(b),length-1) if b else length-1
     if start>=length or end<start:raise ValueError("unsatisfiable range")
     return start,end,True
+
+def draft_plan(model,idea,language):
+    return local_llm.plan(Ollama(),model,idea,language)
+
+def start_draft(s,worker,record,approved):
+    valid_key(approved)
+    if not isinstance(record,dict) or set(record)!={"body","sha256"} or record["sha256"]!=approved or sha(record["body"])!=approved:
+        raise ValueError("draft approval mismatch")
+    b=record["body"]
+    if local_llm.plan(Ollama(),b["identity"]["model"],b["idea"],b["language"],b["seed"])!=record:
+        raise ValueError("draft plan changed")
+    draft_workflow.tables(s)
+    if s.db.execute("SELECT 1 FROM llm_drafts WHERE id=?",(approved,)).fetchone():
+        raise ValueError("draft already recorded")
+    return worker.start("draft",approved,lambda studio:draft_workflow.generate(studio,Ollama(),record,approved))
