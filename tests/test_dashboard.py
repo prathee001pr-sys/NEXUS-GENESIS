@@ -238,6 +238,9 @@ class DashboardTests(unittest.TestCase):
             b={"model":"fixture:1","idea":"Linked story","language":"English","shot_count":3}
             status,_,raw=self.req("/api/draft-plan",b);self.assertEqual(status,200)
             self.assertEqual(json.loads(raw)["body"]["shot_count"],3)
-            self.assertEqual(self.req("/api/draft-plan",{**b,"shot_count":5})[0],400)
+            self.assertEqual(self.req("/api/draft-plan",{**b,"shot_count":7})[0],400)
             self.assertEqual(self.req("/api/draft-plan",{**b,"shot_count":True})[0],400)
+            status,_,raw=self.req("/api/draft-plan",{**b,"shot_count":6,"character_count":2});self.assertEqual(status,200)
+            self.assertEqual(json.loads(raw)["body"]["character_count"],2)
+            self.assertEqual(self.req("/api/draft-plan",{**b,"character_count":3})[0],400)
 if __name__=="__main__":unittest.main()
