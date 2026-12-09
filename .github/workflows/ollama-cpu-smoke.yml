@@ -63,6 +63,8 @@ jobs:
           python -m scripts.llm_agents_smoke qwen2.5:1.5b llm-evidence/agent-advice.json
       - name: Actual LLM draft to synthetic movie with restored provenance
         run: python -m scripts.ai_draft_preview_smoke qwen2.5:1.5b llm-evidence/draft-preview
+      - name: Actual three-shot linked story to synthetic preview
+        run: python -m scripts.ai_draft_preview_smoke qwen2.5:1.5b llm-evidence/linked-preview --shots 3
       - name: Stop server
         if: always()
         run: |
