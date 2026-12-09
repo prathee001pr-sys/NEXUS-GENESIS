@@ -74,7 +74,7 @@ class LocalLLMTests(unittest.TestCase):
         self.assertEqual(chat["format"]["properties"]["shots"]["minItems"],3)
         self.assertEqual(chat["format"]["properties"]["shots"]["maxItems"],3)
     def test_invalid_shot_count_no_call(self):
-        for count in (0,5,True,2.0):
+        for count in (0,7,True,2.0):
             with self.assertRaises(ValueError):plan(self.provider,self.model,"Garden",shot_count=count)
         self.provider.request.assert_not_called()
     def test_repeated_visual_rejected(self):
@@ -98,4 +98,36 @@ class LocalLLMTests(unittest.TestCase):
     def test_tool_request_rejected(self):
         p=self.linked();self.response["message"]["tool_calls"]=[{"function":{"name":"shell"}}]
         with self.assertRaisesRegex(ValueError,"assistant response"):generate(self.provider,p,p["sha256"])
+    def two_characters(self):
+        self.linked()
+        self.draft["characters"].append({"id":"ravi","name":"Ravi","appearance":"Adult in a green coat","voice":"Gentle"})
+        self.draft["shots"][1]["characters"]=["ravi"]
+        self.draft["shots"][2]["characters"]=["maya","ravi"]
+        self.response["message"]["content"]=json.dumps(self.draft)
+        return plan(self.provider,self.model,"Two gardeners cooperate",shot_count=3,character_count=2)
+    def test_two_character_linked_story(self):
+        p=self.two_characters();r=generate(self.provider,p,p["sha256"])
+        self.assertEqual(len(r["draft"]["characters"]),2)
+        self.assertEqual(r["draft"]["shots"][2]["characters"],["maya","ravi"])
+        self.assertEqual(p["body"]["character_count"],2)
+    def test_unused_character_rejected(self):
+        p=self.two_characters()
+        for shot in self.draft["shots"]:shot["characters"]=["maya"]
+        self.response["message"]["content"]=json.dumps(self.draft)
+        with self.assertRaisesRegex(ValueError,"every reviewed character"):generate(self.provider,p,p["sha256"])
+    def test_duplicate_names_rejected(self):
+        p=self.two_characters();self.draft["characters"][1]["name"]="MAYA"
+        self.response["message"]["content"]=json.dumps(self.draft)
+        with self.assertRaisesRegex(ValueError,"distinct character names"):generate(self.provider,p,p["sha256"])
+    def test_two_character_narrator_rejected(self):
+        p=self.two_characters();self.draft["shots"][0]["dialogue"]=[{"speaker":"narrator","text":"Hello","start":0,"end":1}]
+        self.response["message"]["content"]=json.dumps(self.draft)
+        with self.assertRaisesRegex(ValueError,"speaker must be present"):generate(self.provider,p,p["sha256"])
+    def test_six_shot_scope(self):
+        p=self.linked(6);r=generate(self.provider,p,p["sha256"])
+        self.assertEqual(sum(x["duration"] for x in r["draft"]["shots"]),30)
+    def test_invalid_character_count(self):
+        for n in (0,3,True,2.0):
+            with self.assertRaises(ValueError):plan(self.provider,self.model,"Garden",character_count=n)
+        self.provider.request.assert_not_called()
 if __name__=="__main__":unittest.main()
