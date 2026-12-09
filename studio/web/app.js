@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id);
 let selected=null;
 let authEpoch=0;
 function notice(t){$("notice").textContent=t;}
-function clearPrivate(){authEpoch++;selected=null;for(const id of ["projectList","details","engineList","evolveInfo","draftPlanInfo","draftList","draftDetail"])$(id).replaceChildren();$("script").value="";$("draftIdea").value="";$("draftModel").value="qwen2.5:1.5b";$("draftLanguage").value="English";$("code").value="";}
+function clearPrivate(){authEpoch++;selected=null;for(const id of ["projectList","details","engineList","evolveInfo","draftPlanInfo","draftList","draftDetail"])$(id).replaceChildren();$("script").value="";$("draftIdea").value="";$("draftModel").value="qwen2.5:1.5b";$("draftLanguage").value="English";$("draftShots").value="1";$("code").value="";}
 function locked(){clearPrivate();$("studio").hidden=true;$("login").hidden=false;$("logout").hidden=true;}
 function unlocked(){$("studio").hidden=false;$("login").hidden=true;$("logout").hidden=false;}
 async function request(path,body){const epoch=authEpoch;const opts={cache:"no-store",credentials:"same-origin"};if(body!==undefined){opts.method="POST";opts.headers={"Content-Type":"application/json"};opts.body=JSON.stringify(body);}const r=await fetch(path,opts);if(r.status===401){locked();throw Error("Owner login required");}const data=await r.json();if(epoch!==authEpoch)throw Error("Session changed");if(!r.ok)throw Error(data.error||"Request failed");return data;}
@@ -57,7 +57,7 @@ async function inspectDraft(id){
  }
 }
 $("draftPlan").addEventListener("click",()=>safe(async()=>{
- const record=await request("/api/draft-plan",{model:$("draftModel").value,idea:$("draftIdea").value,language:$("draftLanguage").value});
+ const record=await request("/api/draft-plan",{model:$("draftModel").value,idea:$("draftIdea").value,language:$("draftLanguage").value,shot_count:Number($("draftShots").value)});
  const parent=$("draftPlanInfo");parent.replaceChildren();codeBlock(parent,record);
  button(parent,"Approve draft generation",async()=>{if(!confirm("Run the exact reviewed local model plan?"))return;await request("/api/draft-start",{record,sha256:record.sha256});parent.replaceChildren();$("draftIdea").value="";await drafts();notice("Local draft generation started. Refresh drafts to inspect results.");});
 }));
