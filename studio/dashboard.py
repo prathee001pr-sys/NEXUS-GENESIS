@@ -219,8 +219,8 @@ class Handler(BaseHTTPRequestHandler):
                     if set(b)!={"screenplay","mode"}:raise ValueError("invalid import")
                     result={"id":s.import_screenplay(b["screenplay"],b["mode"])}
                 elif action=="/api/draft-plan":
-                    if set(b) not in ({"model","idea","language"},{"model","idea","language","shot_count"}):raise ValueError("invalid draft plan")
-                    result=ops.draft_plan(b["model"],b["idea"],b["language"],b.get("shot_count",1))
+                    if not {"model","idea","language"}<=set(b) or set(b)-{"model","idea","language","shot_count","character_count"}:raise ValueError("invalid draft plan")
+                    result=ops.draft_plan(b["model"],b["idea"],b["language"],b.get("shot_count",1),b.get("character_count",1))
                 elif action=="/api/draft-start":
                     if set(b)!={"record","sha256"}:raise ValueError("invalid draft approval")
                     result=ops.start_draft(s,self.server.worker,b["record"],b["sha256"])
