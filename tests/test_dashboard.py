@@ -182,4 +182,54 @@ class DashboardTests(unittest.TestCase):
             self.assertEqual(self.wait_worker()["state"],"completed")
         _,_,raw=self.req("/api/project?id="+p)
         self.assertEqual(len(json.loads(raw)["advice"][0]["steps"]),5)
+    def draft_provider(self):
+        from unittest.mock import Mock
+        provider=Mock()
+        script={"version":1,"title":"Garden fixture","language":"English","characters":[{"id":"maya","name":"Maya","appearance":"Adult gardener","voice":"Calm"}],"shots":[{"number":1,"duration":5,"characters":["maya"],"location":"Garden","visual":"Maya waters flowers","camera":"Wide shot","lighting":"Daylight","emotion":"Peaceful","dialogue":[]}]}
+        def request(path,payload=None):
+            if path=="/api/tags":return {"models":[{"name":"fixture:1","digest":"a"*64}]}
+            if path=="/api/version":return {"version":"fixture"}
+            if path=="/api/chat":return {"model":"fixture:1","done":True,"done_reason":"stop","eval_count":90,"message":{"role":"assistant","content":json.dumps(script)}}
+            raise AssertionError(path)
+        provider.request.side_effect=request
+        return provider
+    def test_draft_auth_and_origin(self):
+        b={"model":"fixture:1","idea":"Garden","language":"English"}
+        self.assertEqual(self.req("/api/drafts")[0],401)
+        self.assertEqual(self.req("/api/draft?id="+"a"*64)[0],401)
+        for route in ("draft-plan","draft-start","draft-review","draft-import"):
+            self.assertEqual(self.req("/api/"+route,b)[0],401)
+        self.login()
+        self.assertEqual(self.req("/api/draft-plan",b,{"Origin":"https://other.example"})[0],403)
+        self.assertEqual(self.req("/api/draft?id=../private")[0],400)
+    def test_draft_reviewed_import_and_duplicate(self):
+        self.login();provider=self.draft_provider()
+        with patch("studio.dashboard_ops.Ollama",return_value=provider):
+            code,_,raw=self.req("/api/draft-plan",{"model":"fixture:1","idea":"Garden","language":"English"})
+            self.assertEqual(code,200);plan=json.loads(raw);key=plan["sha256"]
+            self.assertEqual(self.req("/api/draft-start",{"record":plan,"sha256":"0"*64})[0],400)
+            self.assertEqual(self.req("/api/draft-start",{"record":plan,"sha256":key})[0],200)
+            self.assertEqual(self.wait_worker()["state"],"completed")
+            self.assertEqual(self.req("/api/draft-start",{"record":plan,"sha256":key})[0],400)
+        _,_,raw=self.req("/api/draft?id="+key);self.assertEqual(json.loads(raw)["state"],"pending")
+        _,_,raw=self.req("/api/overview");self.assertEqual(json.loads(raw)["projects"],[])
+        code,_,raw=self.req("/api/draft-review",{"id":key,"reviewer":"fixture"})
+        self.assertEqual(code,200);review=json.loads(raw)
+        self.assertEqual(self.req("/api/draft-import",{"record":review,"sha256":"0"*64})[0],400)
+        code,_,raw=self.req("/api/draft-import",{"record":review,"sha256":review["sha256"]})
+        self.assertEqual(code,200);r=json.loads(raw);self.assertEqual(r["state"],"imported")
+        self.assertEqual(self.req("/api/draft-import",{"record":review,"sha256":review["sha256"]})[0],400)
+        _,_,raw=self.req("/api/drafts");self.assertEqual(json.loads(raw)["drafts"][0]["project"],r["project"])
+        _,_,raw=self.req("/api/project?id="+r["project"]);self.assertEqual(json.loads(raw)["title"],"Garden fixture")
+        self.req("/api/logout",{});self.assertEqual(self.req("/api/draft?id="+key)[0],401)
+    def test_draft_busy_worker_blocks_mutation(self):
+        self.login();entered=threading.Event();leave=threading.Event()
+        def work(s):entered.set();leave.wait(5)
+        self.server.worker.start("fixture","a"*64,work)
+        try:
+            self.assertTrue(entered.wait(3))
+            self.assertEqual(self.req("/api/draft-plan",{"model":"fixture:1","idea":"Garden","language":"English"})[0],409)
+            self.assertEqual(self.req("/api/drafts")[0],200)
+        finally:leave.set()
+        self.assertEqual(self.wait_worker()["state"],"completed")
 if __name__=="__main__":unittest.main()
