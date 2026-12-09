@@ -82,6 +82,10 @@ if r['available']:
     r['bf16']=bool(torch.cuda.is_bf16_supported())
     x=torch.ones((32,32),device='cuda:0')
     r['compute_pass']=bool((x@x).sum().item()==32768)
+    if r['bf16']:
+        y=torch.ones((32,32),device='cuda:0',dtype=torch.bfloat16)
+        z=y@y
+        r['bf16']=bool(z.dtype==torch.bfloat16 and z.float().sum().item()==32768)
 print(json.dumps(r))"""
     if version("torch") is None:return {"available":False,"reason":"torch not installed"}
     try:

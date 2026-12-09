@@ -58,4 +58,30 @@ class AudioReviewTests(unittest.TestCase):
         with patch("studio.voice.subprocess.run") as exe:
             with self.assertRaisesRegex(ValueError,"adjacent"):synthesize("नमस्ते",v,self.root/"out.wav")
             exe.assert_not_called()
+    def test_atomic_song_review_rollback(self):
+        key=self.pending();r=song_review(self.s,key,"fixture",self.checks(),"Fixture only")
+        with self.s.db:
+            self.s.db.execute("CREATE TABLE audio_reviews(id TEXT PRIMARY KEY,job TEXT NOT NULL,record TEXT NOT NULL)")
+            self.s.db.execute("CREATE TRIGGER reject_accept BEFORE UPDATE ON soundtrack_jobs BEGIN SELECT RAISE(ABORT,'fixture'); END")
+        import sqlite3
+        with self.assertRaises(sqlite3.IntegrityError):approve_song(self.s,r,r["sha256"])
+        self.assertEqual(self.s.db.execute("SELECT COUNT(*) FROM audio_reviews").fetchone()[0],0)
+        self.assertEqual(song_status(self.s,key)["state"],"pending")
+    def test_strict_song_mix_requires_review_record(self):
+        from studio import engine_acceptance as e
+        from studio.soundtrack import accept_song
+        key=self.pending();a=song_status(self.s,key)["asset"]
+        accept_song(self.s,key,self.s.asset(a)["sha256"])
+        cues=[{"asset":a,"kind":"music","start_ms":0,"length_ms":1000,"source_ms":0,"gain_db":-6,"fade_ms":50}]
+        with self.assertRaisesRegex(ValueError,"review evidence"):e.soundtrack_plan(self.s,self.p,1,cues)
+    def test_reviewed_song_mix_real_audio(self):
+        from studio import engine_acceptance as e
+        key=self.pending();r=song_review(self.s,key,"fixture",self.checks(),"Synthetic tone only")
+        approve_song(self.s,r,r["sha256"])
+        a=song_status(self.s,key)["asset"]
+        cues=[{"asset":a,"kind":"music","start_ms":0,"length_ms":1000,"source_ms":0,"gain_db":-6,"fade_ms":50}]
+        p=e.soundtrack_plan(self.s,self.p,1,cues)
+        self.assertEqual(p["body"]["songs"][a]["review_sha256"],r["sha256"])
+        out=e.attach_soundtrack(self.s,p,p["sha256"])
+        self.assertEqual(out["sha256"],self.s.shot_assets(self.p,1)["music"]["sha256"])
 if __name__=="__main__":unittest.main()

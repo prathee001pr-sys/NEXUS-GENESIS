@@ -90,6 +90,14 @@ class DashboardTests(unittest.TestCase):
         self.req("/api/logout",{})
         self.assertEqual(self.req("/api/acceptance?id="+p)[0],401)
         self.assertEqual(self.req("/api/evolve-gate")[0],401)
+    def test_owner_engine_acceptance_audit(self):
+        self.assertEqual(self.req("/api/engine-audit")[0],401)
+        self.login()
+        code,h,raw=self.req("/api/engine-audit")
+        self.assertEqual(code,200)
+        self.assertEqual(h["Cache-Control"],"no-store")
+        self.assertFalse(json.loads(raw)["actual_neural_video_verified"])
+        self.assertEqual(self.req("/api/engine-audit?path=other")[0],400)
     def test_unauthenticated_data_and_import(self):
         self.assertEqual(self.req("/api/overview")[0],401)
         self.assertEqual(self.req("/api/import",{"screenplay":self.script,"mode":"drama"})[0],401)

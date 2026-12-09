@@ -6,7 +6,7 @@ from .documentary import sha
 from .native_media import run,new_output,publish
 from .runtime import recognition_metrics,check_srt
 from .voice import synthesize,profile
-from .soundtrack import song_status,accept_song
+from .soundtrack import song_status,verify_song
 
 def measure(source):
     import numpy as np
@@ -45,6 +45,7 @@ def master(source,output):
 def song_review(studio,job,reviewer,checks,note):
     s=song_status(studio,job)
     if s["state"]!="pending":raise ValueError("pending song required")
+    verify_song(studio,s["body"])
     a=studio.asset(s["asset"]);metrics=measure(a["path"])
     target=s["body"]["duration"]
     if abs(metrics["seconds"]-target)>max(1,target*.1) or metrics["active_fraction"]<.001 or metrics["clipped_samples"]:
@@ -61,11 +62,13 @@ def approve_song(studio,record,reviewed_sha):
     if record.get("sha256")!=reviewed_sha or sha(record["body"])!=reviewed_sha:raise ValueError("song review digest mismatch")
     b=record["body"]
     if song_review(studio,b["job"],b["reviewer"],b["checks"],b["note"])!=record:raise ValueError("song review changed")
-    # Existing accept_song commits its own transaction; store the evidence first.
     with studio.db:
+        studio.db.execute("BEGIN IMMEDIATE")
+        if song_review(studio,b["job"],b["reviewer"],b["checks"],b["note"])!=record:raise ValueError("song review changed")
         studio.db.execute("CREATE TABLE IF NOT EXISTS audio_reviews(id TEXT PRIMARY KEY,job TEXT NOT NULL,record TEXT NOT NULL)")
-        studio.db.execute("INSERT OR IGNORE INTO audio_reviews VALUES(?,?,?)",(reviewed_sha,b["job"],json.dumps(record,ensure_ascii=False,sort_keys=True)))
-    return accept_song(studio,b["job"],b["asset_sha256"])
+        studio.db.execute("INSERT INTO audio_reviews VALUES(?,?,?)",(reviewed_sha,b["job"],json.dumps(record,ensure_ascii=False,sort_keys=True)))
+        if studio.db.execute("UPDATE soundtrack_jobs SET state='accepted' WHERE id=? AND state='pending'",(b["job"],)).rowcount!=1:raise ValueError("song state conflict")
+    return song_status(studio,b["job"])
 
 def voice_sample(model,config,output,text):
     model=Path(model).resolve(strict=True);config=Path(config).resolve(strict=True)

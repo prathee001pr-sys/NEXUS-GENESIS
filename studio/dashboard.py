@@ -17,7 +17,7 @@ from .production import ProductionStudio
 from .agents import register, report, status as agent_status, tables as agent_tables
 from .evolve import profile, memory
 from .engine_control import inventory
-from . import dashboard_ops as ops, agents, llm_agents, evolve, draft_workflow, dashboard_story, advice_evaluation, preview_recovery, production_upgrade, dashboard_queue, operational_acceptance
+from . import dashboard_ops as ops, agents, llm_agents, evolve, draft_workflow, dashboard_story, advice_evaluation, preview_recovery, production_upgrade, dashboard_queue, operational_acceptance, engine_acceptance
 
 STATIC=Path(__file__).with_name("web")
 MAX_BODY=2*1024*1024
@@ -126,7 +126,7 @@ class Handler(BaseHTTPRequestHandler):
             name,mime=assets[u.path];self.send(200,(STATIC/name).read_bytes(),mime);return
         if u.path in ("/icon-192.png","/icon-512.png") and not u.query:
             self.send(200,icon(192 if u.path=="/icon-192.png" else 512),"image/png");return
-        if u.path not in ("/api/overview","/api/project","/api/worker","/api/export","/api/feedback","/api/drafts","/api/draft","/api/stories","/api/story","/api/advice-evaluation","/api/readiness","/api/queue","/api/acceptance","/api/evolve-gate"):
+        if u.path not in ("/api/overview","/api/project","/api/worker","/api/export","/api/feedback","/api/drafts","/api/draft","/api/stories","/api/story","/api/advice-evaluation","/api/readiness","/api/queue","/api/acceptance","/api/evolve-gate","/api/engine-audit"):
             self.json(404,{"error":"not found"});return
         if not self.require_auth():return
         if u.path=="/api/worker" and not u.query:
@@ -146,6 +146,8 @@ class Handler(BaseHTTPRequestHandler):
                 result=dashboard_story.detail(s,ops.valid_key(q["id"][0]))
             elif u.path=="/api/queue" and not u.query:
                 result=dashboard_queue.list_preview(s)
+            elif u.path=="/api/engine-audit" and not u.query:
+                result=engine_acceptance.audit(s)
             elif u.path=="/api/evolve-gate" and not u.query:
                 result=operational_acceptance.evolve_gate(s)
             elif u.path=="/api/acceptance":
