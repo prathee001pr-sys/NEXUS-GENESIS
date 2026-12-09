@@ -60,6 +60,10 @@ class OperationalTests(unittest.TestCase):
             self.assertEqual(verify_movie(restored,agents.package_path(restored,a["id"]))["status"],"approved_package_verified")
             self.assertEqual(restored.db.execute("SELECT COUNT(*) FROM performance_reviews").fetchone()[0],1)
         finally:restored.db.close()
+        from studio.release_candidate import final_audit
+        audit=final_audit(self.s,a["id"],self.root/"backup",b["sha256"])["body"]
+        self.assertTrue(audit["restore_verified"])
+        self.assertTrue(audit["strict_cinematic_review"])
     def song(self):
         p=soundtrack.song_plan(self.s,self.p,1,"Original fixture music")
         with patch("studio.soundtrack.AceStep") as ace:

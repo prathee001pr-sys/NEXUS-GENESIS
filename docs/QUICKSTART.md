@@ -12,6 +12,7 @@ python3 -m venv .venv
 python -m pip install -r requirements-core.txt
 python -m pip check
 python -m studio.runtime preflight
+python -m studio.release_candidate setup-check
 python -m unittest discover -s tests -v
 ```
 Check the Python version before installation. Do not install incompatible GPU packages into this core environment. No model weights or upstream inference engines are bundled. Installation requires network once; the deterministic local demo does not require paid APIs or external AI access.

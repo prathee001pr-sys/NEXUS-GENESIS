@@ -26,12 +26,13 @@ jobs:
       - run: python -c 'import cv2, numpy, PIL'
       - run: ffmpeg -version && ffprobe -version && git --version
       - run: node --check studio/web/app.js && node --check studio/web/sw.js
+      - run: python -m studio.release_candidate setup-check
       - name: Full regression (skips fail)
         run: |
           python - <<'PYTEST'
           import unittest
           result=unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.discover('tests'))
-          raise SystemExit(not (result.wasSuccessful() and not result.skipped and result.testsRun >= 350))
+          raise SystemExit(not (result.wasSuccessful() and not result.skipped and result.testsRun >= 355))
           PYTEST
       - name: Real local release demo and restored workspace
         if: matrix.python == '3.11'

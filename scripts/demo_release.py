@@ -58,6 +58,11 @@ def demo(output):
     other=ProductionStudio(output/"restored")
     try:verify_movie(other,package_path(other,key))
     finally:other.db.close()
+    audit_studio=ProductionStudio(workspace)
+    try:
+        from studio.release_candidate import final_audit
+        report["release_candidate_audit"]=final_audit(audit_studio,key,output/"backup",b["sha256"])
+    finally:audit_studio.db.close()
     report["backup_restore"]="verified released package in restored workspace"
     report["runtime"]=preflight(output)
     (output/"demo-report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
