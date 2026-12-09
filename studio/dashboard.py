@@ -17,7 +17,7 @@ from .production import ProductionStudio
 from .agents import register, report, status as agent_status, tables as agent_tables
 from .evolve import profile, memory
 from .engine_control import inventory
-from . import dashboard_ops as ops, agents, llm_agents, evolve
+from . import dashboard_ops as ops, agents, llm_agents, evolve, draft_workflow
 
 STATIC=Path(__file__).with_name("web")
 MAX_BODY=2*1024*1024
@@ -126,7 +126,7 @@ class Handler(BaseHTTPRequestHandler):
             name,mime=assets[u.path];self.send(200,(STATIC/name).read_bytes(),mime);return
         if u.path in ("/icon-192.png","/icon-512.png") and not u.query:
             self.send(200,icon(192 if u.path=="/icon-192.png" else 512),"image/png");return
-        if u.path not in ("/api/overview","/api/project","/api/worker","/api/export","/api/feedback"):
+        if u.path not in ("/api/overview","/api/project","/api/worker","/api/export","/api/feedback","/api/drafts","/api/draft"):
             self.json(404,{"error":"not found"});return
         if not self.require_auth():return
         if u.path=="/api/worker" and not u.query:
@@ -138,6 +138,12 @@ class Handler(BaseHTTPRequestHandler):
                 if set(q)!={"id","name"} or any(len(x)!=1 for x in q.values()):raise ValueError("invalid export request")
                 path=ops.media_file(s,q["id"][0],q["name"][0])
                 self.stream_file(path);return
+            elif u.path=="/api/drafts" and not u.query:
+                result={"drafts":draft_workflow.recent(s)}
+            elif u.path=="/api/draft":
+                q=parse_qs(u.query,strict_parsing=True)
+                if set(q)!={"id"} or len(q["id"])!=1:raise ValueError("draft ID required")
+                result=draft_workflow.status(s,ops.valid_key(q["id"][0]))
             elif u.path=="/api/feedback" and not u.query:
                 result=memory(s)
             elif u.path=="/api/overview" and not u.query:
@@ -182,7 +188,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Origin")!=self.server.origin:
             self.json(403,{"error":"same-origin request required"});return
         u=urlsplit(self.path);action=u.path
-        if action not in ("/api/login","/api/logout","/api/import","/api/register","/api/upload","/api/render","/api/finalize","/api/advice-plan","/api/advice-start","/api/feedback-plan","/api/feedback-record") or (u.query and action!="/api/upload"):
+        if action not in ("/api/login","/api/logout","/api/import","/api/register","/api/upload","/api/render","/api/finalize","/api/advice-plan","/api/advice-start","/api/feedback-plan","/api/feedback-record","/api/draft-plan","/api/draft-start","/api/draft-review","/api/draft-import") or (u.query and action!="/api/upload"):
             self.json(404,{"error":"not found"});return
         if action!="/api/login" and not self.require_auth():return
         if action not in ("/api/login","/api/logout") and self.server.worker.busy():
@@ -212,6 +218,18 @@ class Handler(BaseHTTPRequestHandler):
                 if self.path=="/api/import":
                     if set(b)!={"screenplay","mode"}:raise ValueError("invalid import")
                     result={"id":s.import_screenplay(b["screenplay"],b["mode"])}
+                elif action=="/api/draft-plan":
+                    if set(b)!={"model","idea","language"}:raise ValueError("invalid draft plan")
+                    result=ops.draft_plan(b["model"],b["idea"],b["language"])
+                elif action=="/api/draft-start":
+                    if set(b)!={"record","sha256"}:raise ValueError("invalid draft approval")
+                    result=ops.start_draft(s,self.server.worker,b["record"],b["sha256"])
+                elif action=="/api/draft-review":
+                    if set(b)!={"id","reviewer"}:raise ValueError("invalid draft review")
+                    result=draft_workflow.review_plan(s,ops.valid_key(b["id"]),b["reviewer"])
+                elif action=="/api/draft-import":
+                    if set(b)!={"record","sha256"}:raise ValueError("invalid import approval")
+                    result=draft_workflow.import_reviewed(s,b["record"],ops.valid_key(b["sha256"]))
                 elif action=="/api/render":
                     if set(b)!={"id","sha256"}:raise ValueError("invalid render approval")
                     result=ops.start_render(s,self.server.worker,b["id"],b["sha256"])
