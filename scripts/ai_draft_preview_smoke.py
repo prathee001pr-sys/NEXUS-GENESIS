@@ -12,20 +12,21 @@ from studio.movie import verify_movie
 from studio.backup import backup,restore
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument("model");p.add_argument("output");p.add_argument("--shots",type=int,choices=range(1,5),default=1)
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument("model");p.add_argument("output");p.add_argument("--shots",type=int,choices=range(1,7),default=1);p.add_argument("--characters",type=int,choices=(1,2),default=1)
     x=p.parse_args();out=Path(x.output).absolute();out.mkdir(exist_ok=False)
     with tempfile.TemporaryDirectory() as d:
         root=Path(d);s=ProductionStudio(root/"workspace")
         try:
             provider=Ollama()
             idea="One adult gardener discovers a glowing seed in a quiet greenhouse. Make one original silent five-second scene." if x.shots==1 else "An adult gardener finds a seed, plants it, then sees a tiny glowing sprout. Create a linked silent story with distinct actions and consistent character."
-            record=plan(provider,x.model,idea,shot_count=x.shots)
+            if x.characters==2:idea="Two adult gardeners Maya and Ravi find a seed together, plant it, then celebrate a sprout. Use their distinct character IDs in the shots. Silent story with distinct actions."
+            record=plan(provider,x.model,idea,shot_count=x.shots,character_count=x.characters)
             draft=dw.generate(s,provider,record,record["sha256"])
             review=dw.review_plan(s,draft["id"],"synthetic fixture only")
             imported=dw.import_reviewed(s,review,review["sha256"])
             project=imported["project"]
             script=s.screenplay(project)
-            if len(script["shots"])!=x.shots:raise ValueError("linked import lost shots")
+            if len(script["shots"])!=x.shots or len(script["characters"])!=x.characters:raise ValueError("linked import lost shots")
             for shot in script["shots"]:
                 n=shot["number"]
                 img=Image.new("RGB",(480,480),(24+n*8,55+n*4,49))
@@ -45,7 +46,7 @@ def main():
             for name in ("movie.mp4","subtitles.srt"):
                 (out/name).write_bytes((package/name).read_bytes())
             report={"draft":imported,"movie_sha256":digest_file(out/"movie.mp4"),
-                    "technical_review":preview["quality"],"shot_count":x.shots,"planned_seconds":x.shots*5,"scope":"actual local LLM draft; synthetic still and optional eSpeak; fixture review only"}
+                    "technical_review":preview["quality"],"shot_count":x.shots,"character_count":x.characters,"planned_seconds":x.shots*5,"scope":"actual local LLM draft; synthetic still and optional eSpeak; fixture review only"}
         finally:s.db.close()
         b=backup(root/"workspace",root/"backup");restore(root/"backup",root/"restored",b["sha256"])
         other=ProductionStudio(root/"restored")
