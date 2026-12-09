@@ -167,13 +167,13 @@ def execute(s,provider,record,reviewed_sha):
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument("--root",default="workspace");p.add_argument("--base",default="http://127.0.0.1:11434")
     sub=p.add_subparsers(dest="cmd",required=True)
-    a=sub.add_parser("plan");a.add_argument("project");a.add_argument("model");a.add_argument("--policy",choices=["mixed","motion"],default="motion");a.add_argument("--aspect",choices=["vertical","landscape","square"],default="vertical");a.add_argument("--feedback",nargs="*",default=[])
+    a=sub.add_parser("plan");a.add_argument("project");a.add_argument("model");a.add_argument("--policy",choices=["mixed","motion"],default="motion");a.add_argument("--aspect",choices=["vertical","landscape","square"],default="vertical");a.add_argument("--feedback",nargs="*",default=[]);a.add_argument("--revision",type=int,choices=(1,2),default=2)
     a=sub.add_parser("execute");a.add_argument("plan_json");a.add_argument("sha256")
     a=sub.add_parser("status");a.add_argument("id")
     x=p.parse_args();s=ProductionStudio(x.root)
     try:
         provider=Ollama(x.base)
-        if x.cmd=="plan":r=plan(s,provider,x.project,x.model,x.policy,x.aspect,x.feedback)
+        if x.cmd=="plan":r=plan(s,provider,x.project,x.model,x.policy,x.aspect,x.feedback,x.revision)
         elif x.cmd=="execute":r=execute(s,provider,json.loads(Path(x.plan_json).read_text()),x.sha256)
         else:r=status(s,x.id)
         print(json.dumps(r,ensure_ascii=False,indent=2))
