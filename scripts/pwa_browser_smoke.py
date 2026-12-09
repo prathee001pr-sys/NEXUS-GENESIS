@@ -1,5 +1,6 @@
 """Real Google Chrome mobile-emulated local dashboard smoke, synthetic media only."""
 import io,json,tempfile,threading
+from unittest.mock import Mock,patch
 from pathlib import Path
 from PIL import Image
 from playwright.sync_api import sync_playwright,expect
@@ -64,10 +65,40 @@ def main():
                 with page.expect_download() as dl:
                     page.get_by_role("link",name="Download movie.mp4").click()
                 assert dl.value.suggested_filename=="movie.mp4"
+                provider=Mock()
+                draft={"version":1,"title":"Browser draft fixture","language":"English","characters":[{"id":"maya","name":"Maya","appearance":"Adult gardener","voice":"Calm"}],"shots":[{"number":1,"duration":5,"characters":["maya"],"location":"Garden","visual":"Maya waters flowers","camera":"Wide shot","lighting":"Daylight","emotion":"Peaceful","dialogue":[]}]}
+                def local_request(path,payload=None):
+                    if path=="/api/tags":return {"models":[{"name":"fixture:1","digest":"a"*64}]}
+                    if path=="/api/version":return {"version":"fixture"}
+                    if path=="/api/chat":return {"model":"fixture:1","done":True,"done_reason":"stop","eval_count":90,"message":{"role":"assistant","content":json.dumps(draft)}}
+                    raise AssertionError(path)
+                provider.request.side_effect=local_request
+                with patch("studio.dashboard_ops.Ollama",return_value=provider):
+                    page.get_by_role("button",name="AI Drafts",exact=True).click()
+                    page.locator("#draftModel").fill("fixture:1")
+                    page.locator("#draftIdea").fill("Synthetic garden idea")
+                    page.get_by_role("button",name="Review generation plan").click()
+                    page.get_by_role("button",name="Approve draft generation").click()
+                    for _ in range(40):
+                        if "pending" in page.locator("#draftList").inner_text():break
+                        page.wait_for_timeout(300)
+                        page.get_by_role("button",name="Refresh drafts").click()
+                    else:raise AssertionError("draft not pending")
+                    page.get_by_role("button",name="Inspect draft").click()
+                    expect(page.locator("#draftDetail")).to_contain_text("Browser draft fixture")
+                    page.get_by_label("Draft reviewer").fill("synthetic browser fixture")
+                    page.get_by_role("button",name="Review project import").click()
+                    page.get_by_role("button",name="Approve import").click()
+                    expect(page.locator("#details")).to_contain_text("Browser draft fixture")
+                    expect(page.locator("#notice")).to_have_text("Reviewed AI screenplay imported.")
+                page.get_by_role("button",name="AI Drafts",exact=True).click()
+                page.locator("#draftIdea").fill("private fixture")
                 page.get_by_role("button",name="Sign out").click()
                 expect(page.locator("#login")).to_be_visible()
                 expect(page.locator("video")).to_have_count(0)
-                print("PASS: real Chrome mobile-emulated login, import, uploads, rendering, video playback, release, download, logout")
+                expect(page.locator("#draftIdea")).to_have_value("")
+                expect(page.locator("#draftList")).to_be_empty()
+                print("PASS: real Chrome mobile-emulated production and reviewed draft UI with mocked model, logout clears draft state")
                 context.close();browser.close()
         finally:
             server.shutdown();server.server_close();thread.join()
