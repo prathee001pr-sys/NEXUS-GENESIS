@@ -69,6 +69,9 @@ def main():
                 draft={"version":1,"title":"Browser draft fixture","language":"English","characters":[{"id":"maya","name":"Maya","appearance":"Adult gardener","voice":"Calm"}],"shots":[{"number":1,"duration":5,"characters":["maya"],"location":"Garden","visual":"Maya waters flowers","camera":"Wide shot","lighting":"Daylight","emotion":"Peaceful","dialogue":[]}]}
                 initial=draft["shots"][0]
                 draft["shots"]=[{**initial,"number":n,"visual":f"Garden action {n}"} for n in range(1,4)]
+                draft["characters"].append({"id":"ravi","name":"Ravi","appearance":"Adult in a green coat","voice":"Gentle"})
+                draft["shots"][1]["characters"]=["ravi"]
+                draft["shots"][2]["characters"]=["maya","ravi"]
                 def local_request(path,payload=None):
                     if path=="/api/tags":return {"models":[{"name":"fixture:1","digest":"a"*64}]}
                     if path=="/api/version":return {"version":"fixture"}
@@ -80,6 +83,7 @@ def main():
                     page.locator("#draftModel").fill("fixture:1")
                     page.locator("#draftIdea").fill("Synthetic garden idea")
                     page.locator("#draftShots").select_option("3")
+                    page.locator("#draftCharacters").select_option("2")
                     page.get_by_role("button",name="Review generation plan").click()
                     page.get_by_role("button",name="Approve draft generation").click()
                     for _ in range(40):
@@ -94,6 +98,7 @@ def main():
                     page.get_by_role("button",name="Approve import").click()
                     expect(page.locator("#details")).to_contain_text("Browser draft fixture")
                     expect(page.locator("#details")).to_contain_text("3 shots")
+                    expect(page.locator("#details")).to_contain_text("2 characters")
                     expect(page.locator("#notice")).to_have_text("Reviewed AI screenplay imported.")
                 page.get_by_role("button",name="AI Drafts",exact=True).click()
                 page.locator("#draftIdea").fill("private fixture")
