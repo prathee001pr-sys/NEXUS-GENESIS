@@ -60,4 +60,42 @@ class LocalLLMTests(unittest.TestCase):
             f=Path(d)/"draft.json";save(r,f)
             self.assertEqual(json.loads(f.read_text())["draft"],r["draft"])
             with self.assertRaises((ValueError,FileExistsError)):save(r,f)
+    def linked(self,count=3):
+        shot=self.draft["shots"][0]
+        self.draft["shots"]=[{**copy.deepcopy(shot),"number":i,"visual":f"Garden action {i}"} for i in range(1,count+1)]
+        self.response["message"]["content"]=json.dumps(self.draft)
+        return plan(self.provider,self.model,"A linked garden story",shot_count=count)
+    def test_linked_shots_and_schema(self):
+        p=self.linked();r=generate(self.provider,p,p["sha256"])
+        self.assertEqual(len(r["draft"]["shots"]),3)
+        self.assertEqual(sum(x["duration"] for x in r["draft"]["shots"]),15)
+        self.assertEqual(p["body"]["shot_count"],3)
+        chat=next(c.args[1] for c in self.provider.request.call_args_list if c.args[0]=="/api/chat")
+        self.assertEqual(chat["format"]["properties"]["shots"]["minItems"],3)
+        self.assertEqual(chat["format"]["properties"]["shots"]["maxItems"],3)
+    def test_invalid_shot_count_no_call(self):
+        for count in (0,5,True,2.0):
+            with self.assertRaises(ValueError):plan(self.provider,self.model,"Garden",shot_count=count)
+        self.provider.request.assert_not_called()
+    def test_repeated_visual_rejected(self):
+        p=self.linked();self.draft["shots"][1]["visual"]=self.draft["shots"][0]["visual"]
+        self.response["message"]["content"]=json.dumps(self.draft)
+        with self.assertRaisesRegex(ValueError,"repeated visual"):generate(self.provider,p,p["sha256"])
+    def test_missing_linked_cast_rejected(self):
+        p=self.linked();self.draft["shots"][1]["characters"]=[]
+        self.response["message"]["content"]=json.dumps(self.draft)
+        with self.assertRaisesRegex(ValueError,"linked-shot"):generate(self.provider,p,p["sha256"])
+    def test_wrong_linked_duration_or_count(self):
+        p=self.linked();self.draft["shots"][1]["duration"]=4
+        self.response["message"]["content"]=json.dumps(self.draft)
+        with self.assertRaises(ValueError):generate(self.provider,p,p["sha256"])
+        self.draft["shots"].pop();self.response["message"]["content"]=json.dumps(self.draft)
+        with self.assertRaisesRegex(ValueError,"reviewed scope"):generate(self.provider,p,p["sha256"])
+    def test_changed_scope_requires_new_approval(self):
+        p=self.linked();p["body"]["shot_count"]=4
+        with self.assertRaisesRegex(ValueError,"digest mismatch"):generate(self.provider,p,p["sha256"])
+        self.assertFalse(any(c.args[0]=="/api/chat" for c in self.provider.request.call_args_list))
+    def test_tool_request_rejected(self):
+        p=self.linked();self.response["message"]["tool_calls"]=[{"function":{"name":"shell"}}]
+        with self.assertRaisesRegex(ValueError,"assistant response"):generate(self.provider,p,p["sha256"])
 if __name__=="__main__":unittest.main()
