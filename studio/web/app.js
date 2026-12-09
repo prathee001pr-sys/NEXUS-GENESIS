@@ -1,13 +1,14 @@
 "use strict";
 const $=id=>document.getElementById(id);
 let selected=null;
+let authEpoch=0;
 function notice(t){$("notice").textContent=t;}
-function clearPrivate(){selected=null;for(const id of ["projectList","details","engineList","evolveInfo"])$(id).replaceChildren();$("script").value="";$("code").value="";}
+function clearPrivate(){authEpoch++;selected=null;for(const id of ["projectList","details","engineList","evolveInfo","draftPlanInfo","draftList","draftDetail"])$(id).replaceChildren();$("script").value="";$("draftIdea").value="";$("draftModel").value="qwen2.5:1.5b";$("draftLanguage").value="English";$("code").value="";}
 function locked(){clearPrivate();$("studio").hidden=true;$("login").hidden=false;$("logout").hidden=true;}
 function unlocked(){$("studio").hidden=false;$("login").hidden=true;$("logout").hidden=false;}
-async function request(path,body){const opts={cache:"no-store",credentials:"same-origin"};if(body!==undefined){opts.method="POST";opts.headers={"Content-Type":"application/json"};opts.body=JSON.stringify(body);}const r=await fetch(path,opts);if(r.status===401){locked();throw Error("Owner login required");}const data=await r.json();if(!r.ok)throw Error(data.error||"Request failed");return data;}
+async function request(path,body){const epoch=authEpoch;const opts={cache:"no-store",credentials:"same-origin"};if(body!==undefined){opts.method="POST";opts.headers={"Content-Type":"application/json"};opts.body=JSON.stringify(body);}const r=await fetch(path,opts);if(r.status===401){locked();throw Error("Owner login required");}const data=await r.json();if(epoch!==authEpoch)throw Error("Session changed");if(!r.ok)throw Error(data.error||"Request failed");return data;}
 function item(parent,title,detail){const div=document.createElement("div");div.className="entry";const b=document.createElement("strong");b.textContent=title;div.append(b);const p=document.createElement("p");p.textContent=detail;div.append(p);parent.append(div);return div;}
-function view(name){for(const id of ["projects","engines","evolve","import"])$(id).hidden=id!==name;}
+function view(name){for(const id of ["projects","engines","evolve","import","drafts"])$(id).hidden=id!==name;}
 async function overview(){const d=await request("/api/overview");unlocked();$("projectList").replaceChildren();for(const p of d.projects){const div=item($("projectList"),p.title,p.mode+" · "+p.shots+" shots");const b=document.createElement("button");b.textContent="Open project";b.addEventListener("click",()=>safe(()=>detail(p.id)));div.append(b);}if(!d.projects.length)item($("projectList"),"No projects","Import a structured screenplay to begin.");$("engineList").replaceChildren();for(const [k,v] of Object.entries({...d.engines.engines,...d.engines.voice_engines}))item($("engineList"),k,v.integration+(v.binary_detected===undefined&&v.module_detected===undefined?"":" · Runtime detected: "+Boolean(v.binary_detected??v.module_detected)));$("evolveInfo").replaceChildren();item($("evolveInfo"),"Active look",d.evolve.look);item($("evolveInfo"),"Recent feedback records",String(d.memory_count_recent));notice("Connected to local studio.");}
 function button(parent,label,fn){const b=document.createElement("button");b.textContent=label;b.addEventListener("click",async()=>{b.disabled=true;try{await safe(fn);}finally{b.disabled=false;}});parent.append(b);return b;}
 function field(parent,label,kind,values=[]){const l=document.createElement("label");l.textContent=label;const x=document.createElement(kind==="select"?"select":"input");if(kind==="select"){for(const v of values){const o=document.createElement("option");o.value=v;o.textContent=v;x.append(o);}}else{x.type=kind;}x.setAttribute("aria-label",label);l.append(x);parent.append(l);return x;}
@@ -40,11 +41,32 @@ if(r.state==="released"){const reviewer=field(div,"Feedback reviewer","text");co
 }}
 const w=await request("/api/worker");if(w.worker)item(parent,"Current local operation",w.worker.operation+" · "+w.worker.state+" · "+w.worker.id);
 }
+async function drafts(){
+ const d=await request("/api/drafts");const parent=$("draftList");parent.replaceChildren();$("draftDetail").replaceChildren();
+ for(const row of d.drafts){const box=item(parent,row.title,row.state);button(box,"Inspect draft",()=>inspectDraft(row.id));}
+ const w=await request("/api/worker");if(w.worker)item(parent,"Local worker",w.worker.operation+" · "+w.worker.state);
+}
+async function inspectDraft(id){
+ const r=await request("/api/draft?id="+encodeURIComponent(id));const parent=$("draftDetail");parent.replaceChildren();
+ item(parent,"Draft "+r.state,id);codeBlock(parent,r.result||r.plan);
+ if(r.state==="imported"){button(parent,"Open imported project",async()=>{view("projects");await overview();await detail(r.project);});}
+ if(r.state==="pending"){
+ const reviewer=field(parent,"Draft reviewer","text");
+ button(parent,"Review project import",async()=>{const record=await request("/api/draft-review",{id,reviewer:reviewer.value});const box=item(parent,"Exact import review",record.sha256);codeBlock(box,record.body);
+ button(box,"Approve import",async()=>{if(!confirm("Create a new project from this exact reviewed draft?"))return;const result=await request("/api/draft-import",{record,sha256:record.sha256});$("draftDetail").replaceChildren();view("projects");await overview();await detail(result.project);notice("Reviewed AI screenplay imported.");});});
+ }
+}
+$("draftPlan").addEventListener("click",()=>safe(async()=>{
+ const record=await request("/api/draft-plan",{model:$("draftModel").value,idea:$("draftIdea").value,language:$("draftLanguage").value});
+ const parent=$("draftPlanInfo");parent.replaceChildren();codeBlock(parent,record);
+ button(parent,"Approve draft generation",async()=>{if(!confirm("Run the exact reviewed local model plan?"))return;await request("/api/draft-start",{record,sha256:record.sha256});parent.replaceChildren();$("draftIdea").value="";await drafts();notice("Local draft generation started. Refresh drafts to inspect results.");});
+}));
+$("draftRefresh").addEventListener("click",()=>safe(drafts));
 async function safe(fn){try{await fn();}catch(e){notice(e.message||"Local studio unavailable");}}
 $("loginForm").addEventListener("submit",e=>{e.preventDefault();safe(async()=>{const code=$("code").value;$("code").value="";await request("/api/login",{code});await overview();});});
 $("logout").addEventListener("click",()=>safe(async()=>{await request("/api/logout",{});locked();notice("Signed out.");}));
 $("refresh").addEventListener("click",()=>safe(async()=>{await overview();if(selected)await detail(selected);}));
-for(const b of document.querySelectorAll("[data-view]"))b.addEventListener("click",()=>view(b.dataset.view));
+for(const b of document.querySelectorAll("[data-view]"))b.addEventListener("click",()=>{view(b.dataset.view);if(b.dataset.view==="drafts")safe(drafts);});
 $("importForm").addEventListener("submit",e=>{e.preventDefault();safe(async()=>{const screenplay=JSON.parse($("script").value);const r=await request("/api/import",{screenplay,mode:$("mode").value});$("script").value="";view("projects");await overview();await detail(r.id);notice("New screenplay imported.");});});
 window.addEventListener("offline",()=>{locked();notice("Offline: private workspace data is unavailable.");});
 if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js").catch(()=>{});
