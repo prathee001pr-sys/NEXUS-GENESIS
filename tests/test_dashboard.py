@@ -243,4 +243,57 @@ class DashboardTests(unittest.TestCase):
             status,_,raw=self.req("/api/draft-plan",{**b,"shot_count":6,"character_count":2});self.assertEqual(status,200)
             self.assertEqual(json.loads(raw)["body"]["character_count"],2)
             self.assertEqual(self.req("/api/draft-plan",{**b,"character_count":3})[0],400)
+    def test_story_owner_boundaries(self):
+        b={"title":"Garden","language":"English","premise":"A gardener finds a seed","characters":[{"id":"maya","name":"Maya","appearance":"Adult gardener","voice":"Calm"}]}
+        self.assertEqual(self.req("/api/stories")[0],401)
+        self.assertEqual(self.req("/api/book-plan",b)[0],401)
+        self.assertEqual(self.req("/api/advice-evaluation")[0],401)
+        self.login()
+        self.assertEqual(self.req("/api/book-plan",b,{"Origin":"https://other.example"})[0],403)
+        self.assertEqual(self.req("/api/story?id=../secret")[0],400)
+        self.assertEqual(json.loads(self.req("/api/advice-evaluation")[2])["cases"],0)
+    def test_story_http_chapter_to_project(self):
+        self.login();provider=self.draft_provider()
+        b={"title":"Garden","language":"English","premise":"A gardener finds a seed","characters":[{"id":"maya","name":"Maya","appearance":"Adult gardener","voice":"Calm"}]}
+        def post(route,body):
+            code,_,raw=self.req("/api/"+route,body);self.assertEqual(code,200,raw);return json.loads(raw)
+        def approve(route,record):return post(route,{"record":record,"sha256":record["sha256"]})
+        bible=post("book-plan",b);key=approve("book-create",bible)["sha256"]
+        with patch("studio.dashboard_story.Ollama",return_value=provider):
+            p=post("chapter-plan",{"book":key,"model":"fixture:1","beat":"Water flowers","shots":1})
+            self.assertEqual(self.req("/api/chapter-start",{"record":p,"sha256":"0"*64})[0],400)
+            approve("chapter-start",p);self.assertEqual(self.wait_worker()["state"],"completed")
+        d=json.loads(self.req("/api/story?id="+key)[2]);self.assertEqual(d["other"][0]["state"],"pending")
+        r=post("chapter-review",{"id":p["sha256"],"reviewer":"fixture","continuity":"Flowers watered"})
+        approve("chapter-accept",r)
+        compiled=post("story-compile",{"book":key,"reviewer":"fixture"})
+        result=approve("story-import",compiled)
+        self.assertEqual(json.loads(self.req("/api/project?id="+result["project"])[2])["title"],"Garden")
+        self.assertEqual(self.req("/api/story-import",{"record":compiled,"sha256":compiled["sha256"]})[0],400)
+    def test_interrupted_preview_review_recovery(self):
+        from studio.production import ProductionStudio,digest_file
+        from studio.agents import package_path
+        p,key=self.ready_run()
+        self.assertEqual(self.req("/api/render",{"id":key,"sha256":key})[0],200)
+        self.assertEqual(self.wait_worker()["state"],"completed")
+        s=ProductionStudio(self.server.root)
+        try:
+            movie=package_path(s,key)/"movie.mp4";before=digest_file(movie)
+            with s.db:s.db.execute("UPDATE agent_runs SET state='needs_review',quality=NULL WHERE id=?",(key,))
+        finally:s.db.close()
+        code,_,raw=self.req("/api/recovery-plan",{"id":key,"reviewer":"fixture"});self.assertEqual(code,200)
+        record=json.loads(raw)
+        self.assertEqual(self.req("/api/recovery-accept",{"record":record,"sha256":"0"*64})[0],400)
+        code,_,raw=self.req("/api/recovery-accept",{"record":record,"sha256":record["sha256"]})
+        self.assertEqual(code,200);self.assertEqual(json.loads(raw)["state"],"preview_review")
+        self.assertEqual(digest_file(movie),before)
+        self.assertEqual(self.req("/api/recovery-accept",{"record":record,"sha256":record["sha256"]})[0],400)
+    def test_missing_preview_not_recovered(self):
+        p,key=self.ready_run()
+        from studio.production import ProductionStudio
+        s=ProductionStudio(self.server.root)
+        try:
+            with s.db:s.db.execute("UPDATE agent_runs SET state='needs_review' WHERE id=?",(key,))
+        finally:s.db.close()
+        self.assertEqual(self.req("/api/recovery-plan",{"id":key,"reviewer":"fixture"})[0],400)
 if __name__=="__main__":unittest.main()
