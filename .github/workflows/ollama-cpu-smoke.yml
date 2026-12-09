@@ -9,6 +9,9 @@ on:
       - 'studio/local_llm.py'
       - 'studio/draft_workflow.py'
       - 'scripts/ai_draft_preview_smoke.py'
+      - 'studio/story_memory.py'
+      - 'studio/story_compile.py'
+      - 'scripts/story_memory_smoke.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -68,6 +71,8 @@ jobs:
         run: python -m scripts.ai_draft_preview_smoke qwen2.5:1.5b llm-evidence/linked-preview --shots 3
       - name: Actual two-character linked story to synthetic preview
         run: python -m scripts.ai_draft_preview_smoke qwen2.5:1.5b llm-evidence/two-character-preview --shots 3 --characters 2
+      - name: Actual sequential chapter memory and compiled preview
+        run: python -m scripts.story_memory_smoke qwen2.5:1.5b llm-evidence/story-preview
       - name: Stop server
         if: always()
         run: |
