@@ -1,0 +1,90 @@
+name: GENESIS actual local Ollama inference
+on:
+  push:
+    branches: [feature/native-media-engines]
+    paths:
+      - '.github/workflows/ollama-cpu-smoke.yml'
+      - 'studio/llm_agents.py'
+      - 'scripts/llm_agents_smoke.py'
+      - 'studio/local_llm.py'
+      - 'studio/draft_workflow.py'
+      - 'scripts/ai_draft_preview_smoke.py'
+      - 'studio/story_memory.py'
+      - 'studio/story_compile.py'
+      - 'scripts/story_memory_smoke.py'
+      - 'studio/advice_evaluation.py'
+      - 'scripts/advice_pair_smoke.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ollama-cpu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 24
+    env:
+      OLLAMA_HOST: '127.0.0.1:11434'
+      OLLAMA_NO_CLOUD: '1'
+      OLLAMA_NUM_PARALLEL: '1'
+      OLLAMA_MAX_LOADED_MODELS: '1'
+      CUDA_VISIBLE_DEVICES: ''
+      EXPECTED_MODEL_DIGEST: '65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Download and verify official pinned Linux runtime
+        run: |
+          mkdir -p "$RUNNER_TEMP/ollama-runtime" "$RUNNER_TEMP/ollama-models" llm-evidence
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 420 --max-filesize 2000000000 \
+            'https://github.com/ollama/ollama/releases/download/v0.40.21/ollama-linux-amd64.tar.zst' \
+            -o "$RUNNER_TEMP/ollama.tar.zst"
+          echo "cd138f8e33433ad7d5c227859e7dc04f6333e69fb1ad1729da5d972602064d7b  $RUNNER_TEMP/ollama.tar.zst" | sha256sum -c -
+          tar --zstd -xf "$RUNNER_TEMP/ollama.tar.zst" -C "$RUNNER_TEMP/ollama-runtime"
+      - name: Start private CPU server and explicit model pull
+        run: |
+          export OLLAMA_MODELS="$RUNNER_TEMP/ollama-models"
+          export PATH="$RUNNER_TEMP/ollama-runtime/bin:$PATH"
+          ollama serve > "$RUNNER_TEMP/ollama-server.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/ollama.pid"
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:11434/api/version > llm-evidence/server-version.json; then break; fi
+            sleep 1
+          done
+          python -c 'import json; assert json.load(open("llm-evidence/server-version.json"))["version"]=="0.40.21"'
+          ollama pull qwen2.5:1.5b
+          curl --fail --silent http://127.0.0.1:11434/api/tags > llm-evidence/model-tags.json
+          python -c 'import json,os; rows=[x for x in json.load(open("llm-evidence/model-tags.json"))["models"] if x["name"]=="qwen2.5:1.5b"]; assert len(rows)==1 and rows[0]["digest"]==os.environ["EXPECTED_MODEL_DIGEST"], "model digest changed; review before inference"'
+      - name: Generate actual reviewed structured screenplay
+        run: |
+          python -m studio.local_llm smoke qwen2.5:1.5b llm-evidence/draft.json
+      - name: Actual five-role coordination with synthetic EVOLVE feedback
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg espeak-ng
+          python -m pip install -r requirements-core.txt
+          python -m pip check
+          python -m scripts.llm_agents_smoke qwen2.5:1.5b llm-evidence/agent-advice.json
+      - name: Actual LLM draft to synthetic movie with restored provenance
+        run: python -m scripts.ai_draft_preview_smoke qwen2.5:1.5b llm-evidence/draft-preview
+      - name: Actual three-shot linked story to synthetic preview
+        run: python -m scripts.ai_draft_preview_smoke qwen2.5:1.5b llm-evidence/linked-preview --shots 3
+      - name: Actual two-character linked story to synthetic preview
+        run: python -m scripts.ai_draft_preview_smoke qwen2.5:1.5b llm-evidence/two-character-preview --shots 3 --characters 2
+      - name: Actual sequential chapter memory and compiled preview
+        run: python -m scripts.story_memory_smoke qwen2.5:1.5b llm-evidence/story-preview
+      - name: Actual matched baseline and candidate advice evidence
+        run: python -m scripts.advice_pair_smoke qwen2.5:1.5b llm-evidence/advice-pair.json
+      - name: Stop server
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/ollama.pid" ]; then kill "$(cat "$RUNNER_TEMP/ollama.pid")" || true; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ollama-cpu-evidence
+          path: llm-evidence/
+          if-no-files-found: warn
+          retention-days: 14

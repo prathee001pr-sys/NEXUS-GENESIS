@@ -1,0 +1,134 @@
+name: GENESIS actual Hindi neural voice smoke
+on:
+  push:
+    branches: [feature/native-media-engines]
+    paths: ['.github/workflows/piper-cpu-smoke.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  piper-cpu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      CUDA_VISIBLE_DEVICES: ''
+      HF_HUB_OFFLINE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install local CPU audio dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg espeak-ng
+          python -m pip install 'piper-tts==1.3.0' 'numpy==2.2.6'
+          python -m pip check
+      - name: Verify Hindi checkpoint and config
+        run: |
+          mkdir -p piper-weights audio-evidence
+          BASE=https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/hi/hi_IN/pratham/medium
+          for NAME in hi_IN-pratham-medium.onnx hi_IN-pratham-medium.onnx.json MODEL_CARD; do
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 240 --max-filesize 80000000 "$BASE/$NAME" -o "piper-weights/$NAME"
+          done
+          echo '169964b0871667f6793416d4b35e97357a68ba1ad01df8580c28048989ee7693  piper-weights/hi_IN-pratham-medium.onnx' | sha256sum -c -
+          echo 'ab655cdad90f1939f00d1b3aaf440e99  piper-weights/hi_IN-pratham-medium.onnx.json' | md5sum -c -
+          grep -q 'by-nc-sa/4.0' piper-weights/MODEL_CARD
+          cp piper-weights/MODEL_CARD audio-evidence/model-card.txt
+      - name: Actual Hindi neural synthesis and waveform review
+        run: |
+          python -m studio.audio_review voice-sample piper-weights/hi_IN-pratham-medium.onnx piper-weights/hi_IN-pratham-medium.onnx.json audio-evidence/hindi-piper.wav 'नमस्ते। आज मौसम साफ है। यह आवाज पहचानने की परीक्षा है।' > audio-evidence/piper.json
+          cat audio-evidence/piper.json
+          python -m studio.audio_review master audio-evidence/hindi-piper.wav audio-evidence/hindi-master.wav > audio-evidence/master.json
+          cat audio-evidence/master.json
+      - name: Compare actual Whisper base recognition on neural speech
+        run: |
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.5.1
+          python -m pip install numba==0.61.2 tiktoken==0.9.0 more-itertools==10.7.0 tqdm==4.67.1
+          python -m pip install --no-deps 'git+https://github.com/openai/whisper.git@86098128c0b4f24f0e2aa2994de830614b474227'
+          mkdir -p asr-weights
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 300 --max-filesize 200000000 'https://openaipublic.azureedge.net/main/whisper/models/ed3a0b6b1c0edf879ad9b11b1af5a0e6ab5db9205f891f668f8b0e6c6326e34e/base.pt' -o asr-weights/base.pt
+          echo 'ed3a0b6b1c0edf879ad9b11b1af5a0e6ab5db9205f891f668f8b0e6c6326e34e  asr-weights/base.pt' | sha256sum -c -
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          from studio.native_media import whisper_subtitles
+          from studio.runtime import recognition_metrics,check_srt
+          root=Path('audio-evidence')
+          expected=json.loads((root/'piper.json').read_text())['text']
+          whisper_subtitles(root/'hindi-piper.wav',Path('asr-weights/base.pt'),root/'hindi.srt','hi')
+          actual=check_srt(root/'hindi.srt')
+          report={'expected':expected,'transcript':actual,'metrics':recognition_metrics(expected,actual,'hi'),'scope':'one synthetic phrase, different TTS input from Batch 17; not representative human ASR benchmark'}
+          (root/'recognition.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
+          print(json.dumps(report,ensure_ascii=False,indent=2))
+          PY
+      - name: Compare official multilingual Whisper small on identical audio
+        run: |
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 420 --max-filesize 600000000 'https://openaipublic.azureedge.net/main/whisper/models/9ecf779972d90ba49c06d968637d720dd632c55bbf19d441fb42bf17a411e794/small.pt' -o asr-weights/small.pt
+          echo '9ecf779972d90ba49c06d968637d720dd632c55bbf19d441fb42bf17a411e794  asr-weights/small.pt' | sha256sum -c -
+          python - <<'PY'
+          import json,time
+          from pathlib import Path
+          from studio.native_media import whisper_subtitles
+          from studio.runtime import recognition_metrics,check_srt
+          from studio.production import digest_file
+          root=Path('audio-evidence')
+          prior=json.loads((root/'recognition.json').read_text())
+          start=time.monotonic()
+          whisper_subtitles(root/'hindi-piper.wav',Path('asr-weights/small.pt'),root/'small-hindi.srt','hi')
+          actual=check_srt(root/'small-hindi.srt')
+          report={'expected':prior['expected'],'audio_sha256':digest_file(root/'hindi-piper.wav'),'base':{'transcript':prior['transcript'],'metrics':prior['metrics']},
+                  'small':{'transcript':actual,'metrics':recognition_metrics(prior['expected'],actual,'hi'),'elapsed_seconds':round(time.monotonic()-start,3)},
+                  'scope':'same single synthetic research voice sample, no automatic model promotion; not a human ASR benchmark'}
+          (root/'comparison.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
+          print(json.dumps(report,ensure_ascii=False,indent=2))
+          PY
+      - name: Verify medium model and reviewed subtitle workflow on identical Hindi sample
+        run: |
+          mkdir -p medium-weights
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 600 --max-filesize 1800000000 'https://openaipublic.azureedge.net/main/whisper/models/345ae4da62f9b3d59415adc60127b97c714f32e89e936602e85993674d08dcb1/medium.pt' -o medium-weights/medium.pt
+          echo '345ae4da62f9b3d59415adc60127b97c714f32e89e936602e85993674d08dcb1  medium-weights/medium.pt' | sha256sum -c -
+          python - <<'PY'
+          import json,time,tempfile
+          from pathlib import Path
+          from studio.production import ProductionStudio,digest_file
+          from studio.runtime import manifest,recognition_metrics
+          from studio import subtitle_review as sr
+          root=Path('audio-evidence')
+          prior=json.loads((root/'comparison.json').read_text())
+          assert prior['audio_sha256']==digest_file(root/'hindi-piper.wav')
+          weights=Path('medium-weights')
+          inventory=manifest(weights,'whisper','https://github.com/openai/whisper/tree/86098128c0b4f24f0e2aa2994de830614b474227','Official medium checkpoint; research smoke only')
+          with tempfile.TemporaryDirectory() as d:
+              studio=ProductionStudio(Path(d)/'workspace')
+              try:
+                  aid=studio.import_media(root/'hindi-piper.wav','audio')
+                  plan=sr.plan(studio,aid,weights,inventory,inventory['sha256'],'medium.pt','hi')
+                  start=time.monotonic()
+                  result=sr.transcribe(studio,weights,inventory,plan,plan['sha256'])
+                  elapsed=time.monotonic()-start
+                  cues=result['draft']['cues']
+                  text=' '.join(x['text'] for x in cues)
+                  (root/'medium-hindi.srt').write_text(result['draft']['raw'],encoding='utf-8')
+                  report={**prior,'medium':{'transcript':text,'metrics':recognition_metrics(prior['expected'],text,'hi'),'elapsed_seconds':round(elapsed,3)},'scope':'same single synthetic research voice sample; no automatic promotion or human speech benchmark'}
+                  # Only the known fixture text may be corrected automatically in this test.
+                  # Preserve real cue boundaries; use unchanged text for multi-cue outputs.
+                  corrected=[prior['expected']] if len(cues)==1 else [x['text'] for x in cues]
+                  review=sr.review_plan(studio,result['id'],'synthetic fixture only',corrected)
+                  sr.approve(studio,review,review['sha256'])
+                  report['fixture_review']=sr.export(studio,result['id'],root/'reviewed-fixture.srt')
+                  (root/'medium-comparison.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
+                  print(json.dumps(report,ensure_ascii=False,indent=2))
+              finally:studio.db.close()
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hindi-neural-voice-research-evidence
+          path: audio-evidence/
+          retention-days: 14
+          if-no-files-found: warn

@@ -1,0 +1,11 @@
+{
+  "path": "synthetic_assembly_demo.mp4",
+  "sha256": "069b689b1dbafba887d9904ae251abac70b5999df4f4724203d32c5ee7e1ac6e",
+  "duration": 6.021333,
+  "planned_duration": 6.0,
+  "width": 720,
+  "height": 1280,
+  "shots": 2,
+  "quality": "technical assembly verified; creative quality not verified",
+  "notice": "Synthetic fixture only; no AI actors, voice or cinematic generation."
+}

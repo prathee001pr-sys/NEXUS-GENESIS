@@ -1,0 +1,57 @@
+name: GENESIS manifest-bound Hindi neural voice acceptance
+on:
+  push:
+    branches: [feature/native-media-engines]
+    paths:
+      - '.github/workflows/voice-target-acceptance.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  actual-piper:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      OMP_NUM_THREADS: '2'
+      CUDA_VISIBLE_DEVICES: ''
+      HF_HUB_OFFLINE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng
+      - run: python -m pip install -r requirements-core.txt 'piper-tts==1.3.0' && python -m pip check
+      - name: Fetch exact previously reviewed research-only voice
+        run: |
+          mkdir -p piper-weights evidence
+          BASE=https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/hi/hi_IN/pratham/medium
+          for NAME in hi_IN-pratham-medium.onnx hi_IN-pratham-medium.onnx.json MODEL_CARD; do
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 240 --max-filesize 80000000 "$BASE/$NAME" -o "piper-weights/$NAME"
+          done
+          echo '169964b0871667f6793416d4b35e97357a68ba1ad01df8580c28048989ee7693  piper-weights/hi_IN-pratham-medium.onnx' | sha256sum -c -
+          echo 'ab655cdad90f1939f00d1b3aaf440e99  piper-weights/hi_IN-pratham-medium.onnx.json' | md5sum -c -
+          grep -q 'by-nc-sa/4.0' piper-weights/MODEL_CARD
+      - name: Actual manifest-bound synthesis
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          from studio.runtime import manifest
+          from studio.engine_acceptance import piper_plan,piper_smoke
+          root=Path('piper-weights')
+          m=manifest(root,'piper','https://huggingface.co/rhasspy/piper-voices/tree/v1.0.0/hi/hi_IN/pratham/medium','Research only; CC BY-NC-SA 4.0 voice dataset/model card; no commercial clearance')
+          p=piper_plan(root,m,'hi_IN-pratham-medium.onnx','hi_IN-pratham-medium.onnx.json','hi')
+          r=piper_smoke(root,m,p,p['sha256'],Path('hindi-sample.wav'))
+          assert r['body']['metrics']['active_fraction']>=.001 and not r['body']['metrics']['clipped_samples']
+          report={'manifest':m,'plan':p,'receipt':r,'commercial_use_verified':False,'scope':'actual local CPU research voice; no commercial or creative quality certification'}
+          Path('evidence/receipt.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
+          print(json.dumps(report,ensure_ascii=False,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: manifest-bound-hindi-voice-evidence
+          path: evidence/receipt.json
+          retention-days: 14

@@ -1,0 +1,65 @@
+test_exact_local_checkout_and_dirty_rejection (test_collection.CollectionTests.test_exact_local_checkout_and_dirty_rejection) ... From file:///tmp/tmp8cya6kod/source
+ * branch            7956dd71787b893d9698b3f2bfe7dd30b9e187e4 -> FETCH_HEAD
+HEAD is now at 7956dd7 first
+ok
+test_manifest_pins (test_collection.CollectionTests.test_manifest_pins) ... ok
+test_actual_render (test_core.Tests.test_actual_render) ... ok
+test_comfy_rejection (test_core.Tests.test_comfy_rejection) ... ok
+test_digest (test_core.Tests.test_digest) ... ok
+test_duplicate (test_core.Tests.test_duplicate) ... ok
+test_empty_render (test_core.Tests.test_empty_render) ... ok
+test_invalid_duration (test_core.Tests.test_invalid_duration) ... ok
+test_loopback_only (test_core.Tests.test_loopback_only) ... ok
+test_missing_asset (test_core.Tests.test_missing_asset) ... ok
+test_ollama_contract (test_core.Tests.test_ollama_contract) ... ok
+test_restart (test_core.Tests.test_restart) ... ok
+test_bad_filename (test_integration.HTTPIntegration.test_bad_filename) ... ok
+test_bad_subfolder (test_integration.HTTPIntegration.test_bad_subfolder) ... ok
+test_bounded_download (test_integration.HTTPIntegration.test_bounded_download) ... ok
+test_full_http_to_asset (test_integration.HTTPIntegration.test_full_http_to_asset) ... ok
+test_invalid_draft (test_integration.HTTPIntegration.test_invalid_draft) ... ok
+test_no_overwrite (test_integration.HTTPIntegration.test_no_overwrite) ... ok
+test_preflight_no_submit (test_integration.HTTPIntegration.test_preflight_no_submit) ... ok
+test_preview_rejected (test_integration.HTTPIntegration.test_preview_rejected) ... ok
+test_redirect_blocked (test_integration.HTTPIntegration.test_redirect_blocked) ... ok
+test_reference_upload (test_integration.HTTPIntegration.test_reference_upload) ... ok
+test_structured_script (test_integration.HTTPIntegration.test_structured_script) ... ok
+test_bad_port (test_integration.Validation.test_bad_port) ... ok
+test_bind (test_integration.Validation.test_bind) ... ok
+test_binding_rejects_links_and_types (test_integration.Validation.test_binding_rejects_links_and_types) ... ok
+test_broken_link (test_integration.Validation.test_broken_link) ... ok
+test_cycle (test_integration.Validation.test_cycle) ... ok
+test_good (test_integration.Validation.test_good) ... ok
+test_missing_class (test_integration.Validation.test_missing_class) ... ok
+test_missing_model (test_integration.Validation.test_missing_model) ... ok
+test_missing_required (test_integration.Validation.test_missing_required) ... ok
+test_nonlocal_provider_rejected (test_integration.Validation.test_nonlocal_provider_rejected) ... ok
+test_paid_node (test_integration.Validation.test_paid_node) ... ok
+test_ambiguous_recovery (test_production.ProductionTests.test_ambiguous_recovery) ... ok
+test_bool_duration (test_production.ProductionTests.test_bool_duration) ... ok
+test_character_manifest (test_production.ProductionTests.test_character_manifest) ... ok
+test_crash_before_receipt (test_production.ProductionTests.test_crash_before_receipt) ... ok
+test_divergent_plan (test_production.ProductionTests.test_divergent_plan) ... ok
+test_duplicate_json (test_production.ProductionTests.test_duplicate_json) ... ok
+test_incompatible_media_type (test_production.ProductionTests.test_incompatible_media_type) ... ok
+test_invalid_cast (test_production.ProductionTests.test_invalid_cast) ... ok
+test_invalid_script_atomic (test_production.ProductionTests.test_invalid_script_atomic) ... ok
+test_job_state (test_production.ProductionTests.test_job_state) ... ok
+test_nonconsecutive (test_production.ProductionTests.test_nonconsecutive) ... ok
+test_old_database_migration (test_production.ProductionTests.test_old_database_migration) ... ok
+test_quality_blocks_missing_media (test_production.ProductionTests.test_quality_blocks_missing_media) ... ok
+test_real_mixed_assembly_and_media (test_production.ProductionTests.test_real_mixed_assembly_and_media) ... ok
+test_remote_failure (test_production.ProductionTests.test_remote_failure) ... ok
+test_review_hash (test_production.ProductionTests.test_review_hash) ... ok
+test_screenplay_digest (test_production.ProductionTests.test_screenplay_digest) ... ok
+test_script_restart (test_production.ProductionTests.test_script_restart) ... ok
+test_script_version (test_production.ProductionTests.test_script_version) ... ok
+test_subtitle_offsets (test_production.ProductionTests.test_subtitle_offsets) ... ok
+test_bound (test_visual_quality.VisualTests.test_bound) ... ok
+test_dark_static (test_visual_quality.VisualTests.test_dark_static) ... ok
+test_motion (test_visual_quality.VisualTests.test_motion) ... ok
+
+----------------------------------------------------------------------
+Ran 57 tests in 11.524s
+
+OK
