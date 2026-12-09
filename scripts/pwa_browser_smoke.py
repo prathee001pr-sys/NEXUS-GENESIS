@@ -126,7 +126,10 @@ def main():
                     page.get_by_role("button",name="Accept chapter",exact=True).click()
                     page.get_by_label("Compilation reviewer").fill("synthetic browser fixture")
                     page.get_by_role("button",name="Review complete screenplay").click()
-                    page.get_by_role("button",name="Import compiled project").click()
+                    with page.expect_response(lambda r: r.url.endswith("/api/story-import") and r.request.method=="POST") as imported:
+                        page.get_by_role("button",name="Import compiled project").click()
+                    assert imported.value.ok, "story import: "+imported.value.text()
+                    expect(page.locator("#notice")).to_have_text("Reviewed story screenplay imported.",timeout=15000)
                     expect(page.locator("#details")).to_contain_text("Browser chapter story")
                     expect(page.locator("#details")).to_contain_text("3 shots")
                 page.get_by_role("button",name="AI Drafts",exact=True).click()

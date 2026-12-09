@@ -90,4 +90,18 @@ class StoryMemoryTests(unittest.TestCase):
         r=self.accept("Plant","Seed planted")
         with self.s.db:self.s.db.execute("UPDATE story_chapters SET review=replace(review,'Seed planted','Changed') WHERE id=?",(r["id"],))
         with self.assertRaisesRegex(ValueError,"review integrity"):sm.history(self.s,self.key)
+    def test_browser_integral_float_roundtrip_story_import(self):
+        from studio import dashboard_story
+        self.accept("Plant","Seed planted")
+        plan=sc.compile_plan(self.s,self.key,"fixture")
+        browser=json.loads(json.dumps(plan).replace('"duration": 5.0','"duration": 5').replace('"seconds": 10.0','"seconds": 10'))
+        self.assertNotEqual(sm.sha(browser["body"]),plan["sha256"])
+        tampered=copy.deepcopy(browser)
+        tampered["body"]["draft"]["title"]="Tampered title"
+        with self.assertRaisesRegex(ValueError,"approval mismatch"):
+            dashboard_story.post(self.s,None,"story-import",{"record":tampered,"sha256":plan["sha256"]})
+        with self.assertRaisesRegex(ValueError,"approval mismatch"):
+            dashboard_story.post(self.s,None,"story-import",{"record":browser,"sha256":"0"*64})
+        result=dashboard_story.post(self.s,None,"story-import",{"record":browser,"sha256":plan["sha256"]})
+        self.assertEqual(self.s.screenplay(result["project"])["title"],"Garden story")
 if __name__=="__main__":unittest.main()

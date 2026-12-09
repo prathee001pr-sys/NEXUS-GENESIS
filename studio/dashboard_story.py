@@ -32,4 +32,16 @@ def post(s,worker,action,b):
     if action=="chapter-review":return sm.review(s,b["id"],b["reviewer"],b["continuity"])
     if action=="chapter-accept":return sm.accept(s,b["record"],b["sha256"])
     if action=="story-compile":return sc.compile_plan(s,b["book"],b["reviewer"])
-    return sc.import_reviewed(s,b["record"],b["sha256"])
+    # Browser JSON round trips erase integral-float notation (5.0 becomes 5).
+    # Rebuild the exact authoritative plan on the server, require the submitted
+    # digest and semantic record to match, and never import client-supplied data.
+    supplied=b["record"]
+    if not isinstance(supplied,dict) or set(supplied)!={"body","sha256"} or not isinstance(supplied["body"],dict):
+        raise ValueError("invalid story import record")
+    body=supplied["body"]
+    if not isinstance(body.get("book"),str) or not isinstance(body.get("reviewer"),str):
+        raise ValueError("invalid story import identity")
+    expected=sc.compile_plan(s,body["book"],body["reviewer"])
+    if expected!=supplied or expected["sha256"]!=b["sha256"]:
+        raise ValueError("compiled story approval mismatch")
+    return sc.import_reviewed(s,expected,b["sha256"])

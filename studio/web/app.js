@@ -88,7 +88,7 @@ async function storyDetail(key){
  if(x.state==="pending"){const reviewer=field(box,"Chapter reviewer","text"),continuity=field(box,"Reviewed continuity note","text");
  button(box,"Review chapter acceptance",async()=>{const r=await request("/api/chapter-review",{id:x.id,reviewer:reviewer.value,continuity:continuity.value});reviewAction(box,r,"Accept chapter","/api/chapter-accept",()=>storyDetail(key));});}}
  if(d.accepted.length){const reviewer=field(parent,"Compilation reviewer","text");
- button(parent,"Review complete screenplay",async()=>{const r=await request("/api/story-compile",{book:key,reviewer:reviewer.value});reviewAction(parent,r,"Import compiled project","/api/story-import",async result=>{view("projects");await overview();await detail(result.project);});});}
+ button(parent,"Review complete screenplay",async()=>{const r=await request("/api/story-compile",{book:key,reviewer:reviewer.value});reviewAction(parent,r,"Import compiled project","/api/story-import",async result=>{$("storyDetail").replaceChildren();view("projects");await overview();await detail(result.project);notice("Reviewed story screenplay imported.");});});}
 }
 async function safe(fn){try{await fn();}catch(e){notice(e.message||"Local studio unavailable");}}
 $("loginForm").addEventListener("submit",e=>{e.preventDefault();safe(async()=>{const code=$("code").value;$("code").value="";await request("/api/login",{code});await overview();});});

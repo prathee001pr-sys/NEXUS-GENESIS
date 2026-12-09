@@ -7,6 +7,9 @@ on:
       - 'scripts/pwa_browser_smoke.py'
       - 'studio/dashboard.py'
       - 'studio/dashboard_ops.py'
+      - 'studio/dashboard_story.py'
+      - 'studio/story_compile.py'
+      - 'studio/story_memory.py'
       - 'studio/production.py'
       - 'studio/web/**'
   workflow_dispatch:
