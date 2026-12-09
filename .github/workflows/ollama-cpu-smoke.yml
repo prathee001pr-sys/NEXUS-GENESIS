@@ -12,6 +12,8 @@ on:
       - 'studio/story_memory.py'
       - 'studio/story_compile.py'
       - 'scripts/story_memory_smoke.py'
+      - 'studio/advice_evaluation.py'
+      - 'scripts/advice_pair_smoke.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -73,6 +75,8 @@ jobs:
         run: python -m scripts.ai_draft_preview_smoke qwen2.5:1.5b llm-evidence/two-character-preview --shots 3 --characters 2
       - name: Actual sequential chapter memory and compiled preview
         run: python -m scripts.story_memory_smoke qwen2.5:1.5b llm-evidence/story-preview
+      - name: Actual matched baseline and candidate advice evidence
+        run: python -m scripts.advice_pair_smoke qwen2.5:1.5b llm-evidence/advice-pair.json
       - name: Stop server
         if: always()
         run: |
