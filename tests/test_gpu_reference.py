@@ -23,7 +23,7 @@ class GPUReferenceTests(unittest.TestCase):
         return generate(self.s,self.model,self.m,p,p["sha256"])
     def fake(self,root,prompt,out,seed,references,width,height):
         Image.new("RGB",(width,height),"blue" if not references else "red").save(out)
-        return {"sha256":digest_file(out),"engine":"fixture","seed":seed}
+        return {"sha256":digest_file(out),"engine":"FLUX.2 Klein","seed":seed,"reference_sha256":[digest_file(p) for p in references],"model_index_sha256":digest_file(root/"model_index.json")}
     def test_no_gpu_no_generation(self):
         p=self.plan()
         with patch("studio.gpu_reference.cuda_probe",return_value={"available":False}),patch("studio.gpu_reference.flux_image") as f:
@@ -57,6 +57,14 @@ class GPUReferenceTests(unittest.TestCase):
             r=self.fake(*args,**kwargs);(self.model/"fixture.safetensors").write_bytes(b"changed");return r
         with patch("studio.gpu_reference.cuda_probe",return_value={"available":True,"compute_pass":True,"bf16":True}),patch("studio.gpu_reference.flux_image",side_effect=change):
             with self.assertRaisesRegex(ValueError,"inventory changed"):self.generate(p)
+        self.assertEqual(self.s.db.execute("SELECT state FROM gpu_reference_jobs").fetchone()[0],"needs_review")
+        self.assertEqual(self.s.db.execute("SELECT COUNT(*) FROM reference_candidates").fetchone()[0],0)
+    def test_wrong_reference_receipt_rejected(self):
+        p=self.plan()
+        def bad(*args,**kwargs):
+            r=self.fake(*args,**kwargs);r["reference_sha256"]=["wrong"];return r
+        with patch("studio.gpu_reference.cuda_probe",return_value={"available":True,"compute_pass":True,"bf16":True}),patch("studio.gpu_reference.flux_image",side_effect=bad):
+            with self.assertRaisesRegex(ValueError,"provenance"):self.generate(p)
         self.assertEqual(self.s.db.execute("SELECT state FROM gpu_reference_jobs").fetchone()[0],"needs_review")
         self.assertEqual(self.s.db.execute("SELECT COUNT(*) FROM reference_candidates").fetchone()[0],0)
 if __name__=="__main__":unittest.main()

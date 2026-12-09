@@ -31,7 +31,7 @@ jobs:
           python - <<'PYTEST'
           import unittest
           result=unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.discover('tests'))
-          raise SystemExit(not (result.wasSuccessful() and not result.skipped and result.testsRun >= 314))
+          raise SystemExit(not (result.wasSuccessful() and not result.skipped and result.testsRun >= 321))
           PYTEST
       - name: Real local release demo and restored workspace
         if: matrix.python == '3.11'

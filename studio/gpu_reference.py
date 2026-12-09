@@ -3,7 +3,7 @@ import argparse,json,tempfile
 from pathlib import Path
 from .runtime import verify_manifest,cuda_probe
 from .documentary import sha
-from .production import ProductionStudio,canonical
+from .production import ProductionStudio,canonical,digest_file
 from .creative_attach import ANGLES,candidates_table,candidate
 from .creative_engines import flux_image
 
@@ -43,6 +43,16 @@ def generate(studio,root,manifest,record,reviewed_sha):
             refs=[studio.asset(b["front"]["id"])["path"]] if b["front"] else []
             prompt="Original fictional adult character reference. "+canonical(b["profile"])+". Camera angle: "+b["angle"]+". Natural lighting, single character."
             receipt=flux_image(root,prompt,out,b["seed"],references=refs,width=b["width"],height=b["height"])
+            from PIL import Image
+            expected_refs=[b["front"]["sha256"]] if b["front"] else []
+            expected_index=manifest["body"]["files"]["model_index.json"]["sha256"]
+            if (receipt.get("engine")!="FLUX.2 Klein" or receipt.get("seed")!=b["seed"]
+                    or receipt.get("reference_sha256")!=expected_refs
+                    or receipt.get("model_index_sha256")!=expected_index
+                    or receipt.get("sha256")!=digest_file(out)):
+                raise ValueError("reference generation provenance mismatch")
+            with Image.open(out) as image:
+                if image.size!=(b["width"],b["height"]):raise ValueError("reference output dimensions mismatch")
             if reference_plan(*args)!=record:raise ValueError("reference plan changed during generation")
             result=candidate(studio,b["project"],b["character"],b["angle"],out,receipt)
         result.update({"request":reviewed_sha,"model_manifest_sha256":b["model_manifest_sha256"],
