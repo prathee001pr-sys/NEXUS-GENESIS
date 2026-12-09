@@ -83,10 +83,10 @@ def plan(s,provider,key,model,beat,shots=3,seed=7):
     return {"body":body,"sha256":sha(body)}
 
 def validate_chapter(b,shots,draft):
-    if validate(draft)!=draft or draft["characters"]!=b["characters"] or draft["language"]!=b["language"] or len(draft["shots"])!=shots:
+    if set(draft)!={"version","title","language","characters","shots"} or validate(draft)!=draft or draft["characters"]!=b["characters"] or draft["language"]!=b["language"] or len(draft["shots"])!=shots:
         raise ValueError("chapter cast, language or scope changed")
     for x in draft["shots"]:
-        if x["duration"]!=5 or not x["characters"] or len(x["dialogue"])>1 or any(l["speaker"] not in x["characters"] for l in x["dialogue"]):
+        if set(x)!={"number","duration","characters","location","visual","camera","lighting","emotion","dialogue"} or x["duration"]!=5 or not x["characters"] or len(x["dialogue"])>1 or any(l["speaker"] not in x["characters"] for l in x["dialogue"]):
             raise ValueError("chapter timing or speaker invalid")
     if len({x["visual"].casefold().strip() for x in draft["shots"]})!=shots:raise ValueError("repeated chapter action")
     return draft
@@ -108,9 +108,11 @@ def generate(s,provider,record,key):
         if r.get("model")!=p["identity"]["model"] or r.get("done") is not True or r.get("done_reason")!="stop" or r.get("message",{}).get("role")!="assistant" or r["message"].get("tool_calls"):raise ValueError("invalid chapter model response")
         raw=r["message"].get("content")
         if not isinstance(raw,str) or len(raw)>100000:raise ValueError("invalid chapter response length")
+        tokens=r.get("eval_count")
+        if type(tokens) is not int or not 1<=tokens<=3600:raise ValueError("invalid chapter token count")
         draft=validate_chapter(b,p["shots"],parse(raw))
         if plan(*args)!=record:raise ValueError("chapter context changed during inference")
-        body={"plan_sha256":key,"draft":draft,"elapsed_seconds":round(time.monotonic()-start,3)}
+        body={"plan_sha256":key,"draft":draft,"tokens":tokens,"elapsed_seconds":round(time.monotonic()-start,3)}
         result={"body":body,"sha256":sha(body)}
         with s.db:
             s.db.execute("UPDATE story_chapters SET state='pending',result=? WHERE id=? AND state='running'",(canonical(result),key))
