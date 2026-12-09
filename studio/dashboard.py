@@ -17,7 +17,7 @@ from .production import ProductionStudio
 from .agents import register, report, status as agent_status, tables as agent_tables
 from .evolve import profile, memory
 from .engine_control import inventory
-from . import dashboard_ops as ops, agents, llm_agents, evolve, draft_workflow, dashboard_story, advice_evaluation
+from . import dashboard_ops as ops, agents, llm_agents, evolve, draft_workflow, dashboard_story, advice_evaluation, preview_recovery
 
 STATIC=Path(__file__).with_name("web")
 MAX_BODY=2*1024*1024
@@ -196,7 +196,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Origin")!=self.server.origin:
             self.json(403,{"error":"same-origin request required"});return
         u=urlsplit(self.path);action=u.path
-        if action not in ("/api/login","/api/logout","/api/import","/api/register","/api/upload","/api/render","/api/finalize","/api/advice-plan","/api/advice-start","/api/feedback-plan","/api/feedback-record","/api/draft-plan","/api/draft-start","/api/draft-review","/api/draft-import","/api/book-plan","/api/book-create","/api/chapter-plan","/api/chapter-start","/api/chapter-review","/api/chapter-accept","/api/story-compile","/api/story-import") or (u.query and action!="/api/upload"):
+        if action not in ("/api/login","/api/logout","/api/import","/api/register","/api/upload","/api/render","/api/finalize","/api/advice-plan","/api/advice-start","/api/feedback-plan","/api/feedback-record","/api/draft-plan","/api/draft-start","/api/draft-review","/api/draft-import","/api/book-plan","/api/book-create","/api/chapter-plan","/api/chapter-start","/api/chapter-review","/api/chapter-accept","/api/story-compile","/api/story-import","/api/recovery-plan","/api/recovery-accept") or (u.query and action!="/api/upload"):
             self.json(404,{"error":"not found"});return
         if action!="/api/login" and not self.require_auth():return
         if action not in ("/api/login","/api/logout") and self.server.worker.busy():
@@ -240,6 +240,12 @@ class Handler(BaseHTTPRequestHandler):
                 elif action=="/api/draft-import":
                     if set(b)!={"record","sha256"}:raise ValueError("invalid import approval")
                     result=draft_workflow.import_reviewed(s,b["record"],ops.valid_key(b["sha256"]))
+                elif action=="/api/recovery-plan":
+                    if set(b)!={"id","reviewer"}:raise ValueError("invalid recovery plan")
+                    result=preview_recovery.plan(s,ops.valid_key(b["id"]),b["reviewer"])
+                elif action=="/api/recovery-accept":
+                    if set(b)!={"record","sha256"}:raise ValueError("invalid recovery approval")
+                    result=preview_recovery.recover(s,b["record"],ops.valid_key(b["sha256"]))
                 elif action=="/api/render":
                     if set(b)!={"id","sha256"}:raise ValueError("invalid render approval")
                     result=ops.start_render(s,self.server.worker,b["id"],b["sha256"])
