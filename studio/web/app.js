@@ -3,12 +3,12 @@ const $=id=>document.getElementById(id);
 let selected=null;
 let authEpoch=0;
 function notice(t){$("notice").textContent=t;}
-function clearPrivate(){authEpoch++;selected=null;for(const id of ["projectList","details","engineList","evolveInfo","draftPlanInfo","draftList","draftDetail"])$(id).replaceChildren();$("script").value="";$("draftIdea").value="";$("draftModel").value="qwen2.5:1.5b";$("draftLanguage").value="English";$("draftShots").value="1";$("draftCharacters").value="1";$("code").value="";}
+function clearPrivate(){authEpoch++;selected=null;for(const id of ["projectList","details","engineList","evolveInfo","draftPlanInfo","draftList","draftDetail","storyForm","storyList","storyDetail"])$(id).replaceChildren();$("script").value="";$("draftIdea").value="";$("draftModel").value="qwen2.5:1.5b";$("draftLanguage").value="English";$("draftShots").value="1";$("draftCharacters").value="1";$("code").value="";}
 function locked(){clearPrivate();$("studio").hidden=true;$("login").hidden=false;$("logout").hidden=true;}
 function unlocked(){$("studio").hidden=false;$("login").hidden=true;$("logout").hidden=false;}
 async function request(path,body){const epoch=authEpoch;const opts={cache:"no-store",credentials:"same-origin"};if(body!==undefined){opts.method="POST";opts.headers={"Content-Type":"application/json"};opts.body=JSON.stringify(body);}const r=await fetch(path,opts);if(r.status===401){locked();throw Error("Owner login required");}const data=await r.json();if(epoch!==authEpoch)throw Error("Session changed");if(!r.ok)throw Error(data.error||"Request failed");return data;}
 function item(parent,title,detail){const div=document.createElement("div");div.className="entry";const b=document.createElement("strong");b.textContent=title;div.append(b);const p=document.createElement("p");p.textContent=detail;div.append(p);parent.append(div);return div;}
-function view(name){for(const id of ["projects","engines","evolve","import","drafts"])$(id).hidden=id!==name;}
+function view(name){for(const id of ["projects","engines","evolve","import","drafts","stories"])$(id).hidden=id!==name;}
 async function overview(){const d=await request("/api/overview");unlocked();$("projectList").replaceChildren();for(const p of d.projects){const div=item($("projectList"),p.title,p.mode+" · "+p.shots+" shots");const b=document.createElement("button");b.textContent="Open project";b.addEventListener("click",()=>safe(()=>detail(p.id)));div.append(b);}if(!d.projects.length)item($("projectList"),"No projects","Import a structured screenplay to begin.");$("engineList").replaceChildren();for(const [k,v] of Object.entries({...d.engines.engines,...d.engines.voice_engines}))item($("engineList"),k,v.integration+(v.binary_detected===undefined&&v.module_detected===undefined?"":" · Runtime detected: "+Boolean(v.binary_detected??v.module_detected)));$("evolveInfo").replaceChildren();item($("evolveInfo"),"Active look",d.evolve.look);item($("evolveInfo"),"Recent feedback records",String(d.memory_count_recent));notice("Connected to local studio.");}
 function button(parent,label,fn){const b=document.createElement("button");b.textContent=label;b.addEventListener("click",async()=>{b.disabled=true;try{await safe(fn);}finally{b.disabled=false;}});parent.append(b);return b;}
 function field(parent,label,kind,values=[]){const l=document.createElement("label");l.textContent=label;const x=document.createElement(kind==="select"?"select":"input");if(kind==="select"){for(const v of values){const o=document.createElement("option");o.value=v;o.textContent=v;x.append(o);}}else{x.type=kind;}x.setAttribute("aria-label",label);l.append(x);parent.append(l);return x;}
@@ -62,11 +62,38 @@ $("draftPlan").addEventListener("click",()=>safe(async()=>{
  button(parent,"Approve draft generation",async()=>{if(!confirm("Run the exact reviewed local model plan?"))return;await request("/api/draft-start",{record,sha256:record.sha256});parent.replaceChildren();$("draftIdea").value="";await drafts();notice("Local draft generation started. Refresh drafts to inspect results.");});
 }));
 $("draftRefresh").addEventListener("click",()=>safe(drafts));
+function reviewAction(parent,record,label,route,after){
+ const box=item(parent,"Review exact plan",record.sha256);codeBlock(box,record.body);
+ button(box,label,async()=>{if(!confirm("Approve this exact reviewed record?"))return;const r=await request(route,{record,sha256:record.sha256});await after(r);});
+}
+async function stories(){
+ const d=await request("/api/stories");const form=$("storyForm"),list=$("storyList");form.replaceChildren();list.replaceChildren();$("storyDetail").replaceChildren();
+ const title=field(form,"Story title","text"),language=field(form,"Story language","select",["English","Hindi"]),premise=field(form,"Story premise","text"),count=field(form,"Fixed cast size","select",["1","2"]);
+ const castBox=document.createElement("div");form.append(castBox);let cast=[];
+ function profiles(){castBox.replaceChildren();cast=[];for(let i=1;i<=Number(count.value);i++)cast.push({id:field(castBox,"Character "+i+" ID (lowercase)","text"),name:field(castBox,"Character "+i+" name","text"),appearance:field(castBox,"Character "+i+" appearance","text"),voice:field(castBox,"Character "+i+" voice","text")});}
+ count.addEventListener("change",profiles);profiles();
+ button(form,"Review story bible",async()=>{const characters=cast.map(c=>Object.fromEntries(Object.entries(c).map(([k,v])=>[k,v.value])));const r=await request("/api/book-plan",{title:title.value,language:language.value,premise:premise.value,characters});reviewAction(form,r,"Create story","/api/book-create",async result=>{await stories();await storyDetail(result.sha256);});});
+ button(list,"Refresh stories",stories);
+ for(const x of d.stories){const box=item(list,x.title,x.id);button(box,"Open story",()=>storyDetail(x.id));}
+}
+async function storyDetail(key){
+ const d=await request("/api/story?id="+encodeURIComponent(key));const parent=$("storyDetail");parent.replaceChildren();
+ item(parent,d.book.body.title,d.accepted.length+" accepted chapters");codeBlock(parent,d.book.body);
+ const model=field(parent,"Chapter model","text");model.value="qwen2.5:1.5b";const beat=field(parent,"Next chapter beat","text"),shots=field(parent,"Chapter shots","select",["1","2","3","4","5","6"]);
+ button(parent,"Review chapter generation",async()=>{const r=await request("/api/chapter-plan",{book:key,model:model.value,beat:beat.value,shots:Number(shots.value)});reviewAction(parent,r,"Generate chapter","/api/chapter-start",async()=>{await storyDetail(key);notice("Local generation started. Refresh chapter status.");});});
+ button(parent,"Refresh chapters",()=>storyDetail(key));
+ for(const x of [...d.accepted,...d.other]){const box=item(parent,"Chapter "+x.plan.body.ordinal,x.state);codeBlock(box,x.result||x.plan);
+ if(x.state==="accepted")codeBlock(box,x.review.body);
+ if(x.state==="pending"){const reviewer=field(box,"Chapter reviewer","text"),continuity=field(box,"Reviewed continuity note","text");
+ button(box,"Review chapter acceptance",async()=>{const r=await request("/api/chapter-review",{id:x.id,reviewer:reviewer.value,continuity:continuity.value});reviewAction(box,r,"Accept chapter","/api/chapter-accept",()=>storyDetail(key));});}}
+ if(d.accepted.length){const reviewer=field(parent,"Compilation reviewer","text");
+ button(parent,"Review complete screenplay",async()=>{const r=await request("/api/story-compile",{book:key,reviewer:reviewer.value});reviewAction(parent,r,"Import compiled project","/api/story-import",async result=>{view("projects");await overview();await detail(result.project);});});}
+}
 async function safe(fn){try{await fn();}catch(e){notice(e.message||"Local studio unavailable");}}
 $("loginForm").addEventListener("submit",e=>{e.preventDefault();safe(async()=>{const code=$("code").value;$("code").value="";await request("/api/login",{code});await overview();});});
 $("logout").addEventListener("click",()=>safe(async()=>{await request("/api/logout",{});locked();notice("Signed out.");}));
 $("refresh").addEventListener("click",()=>safe(async()=>{await overview();if(selected)await detail(selected);}));
-for(const b of document.querySelectorAll("[data-view]"))b.addEventListener("click",()=>{view(b.dataset.view);if(b.dataset.view==="drafts")safe(drafts);});
+for(const b of document.querySelectorAll("[data-view]"))b.addEventListener("click",()=>{view(b.dataset.view);if(b.dataset.view==="drafts")safe(drafts);if(b.dataset.view==="stories")safe(stories);if(b.dataset.view==="evolve")safe(async()=>{await overview();const d=await request("/api/advice-evaluation");item($("evolveInfo"),"Matched advice evaluations",String(d.cases));codeBlock($("evolveInfo"),d);});});
 $("importForm").addEventListener("submit",e=>{e.preventDefault();safe(async()=>{const screenplay=JSON.parse($("script").value);const r=await request("/api/import",{screenplay,mode:$("mode").value});$("script").value="";view("projects");await overview();await detail(r.id);notice("New screenplay imported.");});});
 window.addEventListener("offline",()=>{locked();notice("Offline: private workspace data is unavailable.");});
 if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js").catch(()=>{});
