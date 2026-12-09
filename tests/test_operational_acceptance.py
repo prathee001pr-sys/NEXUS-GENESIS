@@ -106,4 +106,14 @@ class OperationalTests(unittest.TestCase):
         self.assertFalse(r["inputs_reviewed"])
         self.assertFalse(r["release_authorized"])
         self.assertEqual(r["shots"][0]["voice"],"missing_or_unverified")
+    def test_evolve_threshold_uses_unrounded_scores(self):
+        self.s.db.execute("CREATE TABLE advice_evaluations(body TEXT)")
+        # Three projects with 4.9999 gain each: display rounds to 5, gate must not.
+        for project in (1,2,3):
+            scores={role:{"baseline":50,"candidate":54.9999} for role in op.advice_evaluation.ROLES}
+            self.s.db.execute("INSERT INTO advice_evaluations VALUES(?)",(json.dumps({"project":project,"scores":scores}),))
+        with patch.object(op.advice_evaluation,"summary",return_value={}):
+            r=op.evolve_gate(self.s)
+        self.assertEqual(r["roles"]["director"]["mean_project_gain"],5)
+        self.assertFalse(r["eligible_for_manual_review"])
 if __name__=="__main__":unittest.main()

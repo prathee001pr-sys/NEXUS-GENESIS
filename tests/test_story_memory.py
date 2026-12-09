@@ -104,4 +104,12 @@ class StoryMemoryTests(unittest.TestCase):
             dashboard_story.post(self.s,None,"story-import",{"record":browser,"sha256":"0"*64})
         result=dashboard_story.post(self.s,None,"story-import",{"record":browser,"sha256":plan["sha256"]})
         self.assertEqual(self.s.screenplay(result["project"])["title"],"Garden story")
+    def test_story_timeline_report(self):
+        from studio import production_queue as q
+        self.accept("Plant","Seed planted")
+        self.accept("Water","Seed watered")
+        r=q.story_report(self.s,self.key)
+        self.assertEqual(r["body"]["frames"],500)
+        self.assertEqual(r["body"]["chapters"][1]["first_frame"],250)
+        self.assertEqual(r["body"]["seconds"],20)
 if __name__=="__main__":unittest.main()

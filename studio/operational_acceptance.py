@@ -107,14 +107,15 @@ def evolve_gate(studio):
     for raw, in studio.db.execute("SELECT body FROM advice_evaluations"):
         b=json.loads(raw)
         rows.setdefault(b["project"],[]).append(b["scores"])
-    result={}
+    result={};passes=[]
     for role in advice_evaluation.ROLES:
         gains=[sum(x[role]["candidate"]-x[role]["baseline"] for x in scores)/len(scores)
                for scores in rows.values()]
+        passes.append(bool(gains) and min(gains)>=0 and sum(gains)/len(gains)>=5)
         result[role]={"mean_project_gain":round(sum(gains)/len(gains),3) if gains else None,
                       "worst_project_gain":round(min(gains),3) if gains else None,
                       "all_projects_nonnegative":bool(gains) and min(gains)>=0}
-    eligible=len(rows)>=3 and all(v["all_projects_nonnegative"] and v["mean_project_gain"]>=5 for v in result.values())
+    eligible=len(rows)>=3 and all(passes)
     return {"projects":len(rows),"roles":result,"eligible_for_manual_review":eligible,
             "promotion":False,"scope":"descriptive project-balanced human ratings; not held-out training or automatic improvement"}
 

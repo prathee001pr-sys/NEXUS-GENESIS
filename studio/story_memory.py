@@ -66,6 +66,9 @@ def history(s,key):
     for i,row in enumerate(rows,1):
         b=row["plan"]["body"]
         if b["ordinal"]!=i or b["previous"]!=(rows[i-2]["id"] if i>1 else None):raise ValueError("broken chapter chain")
+        expected=[{"ordinal":j,"note":r["review"]["body"]["continuity"]} for j,r in enumerate(rows[:i-1],1)]
+        tail=rows[i-2]["result"]["body"]["draft"]["shots"][-2:] if i>1 else []
+        if b["memory"]!=expected or b["tail"]!=tail:raise ValueError("chapter continuity history mismatch")
     return rows
 
 def plan(s,provider,key,model,beat,shots=3,seed=7):
