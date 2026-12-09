@@ -15,16 +15,25 @@ def list_preview(s):
                      "state":r["state"],"run_state":a["state"],"reviewer":r["body"]["reviewer"]})
     return {"items":rows,"scope":"local preview queue; latest 100 queue records"}
 
+def motion_guard(s,key):
+    b=agents.status(s,key)["body"]
+    if b["policy"]=="motion":
+        from .release_candidate import project_plan
+        if not project_plan(s,b["project"],b["policy"],b["aspect"])["body"]["ready_for_preview"]:
+            raise ValueError("reviewed cinematic inputs required")
+
 def post(s,worker,action,b):
     fields={"queue-plan":{"id","reviewer"},"queue-add":{"record","sha256"},
             "queue-start":{"id","sha256"},"queue-cancel":{"id","sha256"},
             "queue-recover-plan":{"id","reviewer"},"queue-recover":{"record","sha256"}}
     if action not in fields or set(b)!=fields[action]:raise ValueError("invalid queue request")
-    if action=="queue-plan":return q.queue_plan(s,"preview",valid_key(b["id"]),b["reviewer"])
+    if action=="queue-plan":
+        key=valid_key(b["id"]);motion_guard(s,key)
+        return q.queue_plan(s,"preview",key,b["reviewer"])
     if action=="queue-add":
         r=b["record"];key=valid_key(b["sha256"])
         if r["body"]["operation"]!="preview":raise ValueError("preview only")
-        valid_key(r["body"]["target"])
+        motion_guard(s,valid_key(r["body"]["target"]))
         return q.enqueue(s,r,key)
     if action in ("queue-start","queue-cancel","queue-recover-plan"):
         key=valid_key(b["id"]);r=q.queue_status(s,key)
@@ -33,6 +42,7 @@ def post(s,worker,action,b):
         if valid_key(b["sha256"])!=key:raise ValueError("queue approval mismatch")
         if action=="queue-cancel":return q.cancel_queued(s,key,key)
         if r["state"]!="queued":raise ValueError("queued item required")
+        motion_guard(s,r["body"]["target"])
         if s.db.execute("SELECT 1 FROM production_queue WHERE state IN ('running','needs_review')").fetchone():
             raise ValueError("unresolved queue operation; reconcile first")
         return worker.start("preview-queue",key,lambda studio:q.execute(studio,key,key))

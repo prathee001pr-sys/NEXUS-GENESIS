@@ -26,6 +26,16 @@ for(const t of d.handoff.body.tasks)item(parent,t.role+" · "+t.code,(t.shot?"Sh
 await upload(id,parent,d.shots);
 const policy=field(parent,"Visual policy","select",["motion","mixed"]);const aspect=field(parent,"Aspect","select",["vertical","landscape","square"]);
 button(parent,"Register production plan",async()=>{await request("/api/register",{project:id,policy:policy.value,aspect:aspect.value});await detail(id);});
+const unifiedReviewer=field(parent,"Unified plan reviewer","text");
+button(parent,"Review unified production plan",async()=>{
+ const record=await request("/api/unified-plan",{project:id,policy:policy.value,aspect:aspect.value});
+ const box=item(parent,"Unified production plan",record.body.ready_for_preview?"Ready for preview review":"Unresolved production blockers");codeBlock(box,record);
+ if(record.body.ready_for_preview){button(box,"Queue unified preview",async()=>{
+  if(!unifiedReviewer.value.trim())throw Error("Reviewer required");
+  if(!confirm("Queue this exact unified plan?"))return;
+  await request("/api/unified-queue",{record,sha256:record.sha256,reviewer:unifiedReviewer.value});view("queue");await queueView();
+ });}
+});
 const model=field(parent,"Installed local Ollama model","text");model.value="qwen2.5:1.5b";
 const feed=await request("/api/feedback");const memories=[];for(const x of feed.entries){const l=document.createElement("label");const c=document.createElement("input");c.type="checkbox";l.append(c,document.createTextNode("Include feedback: "+x.lesson));parent.append(l);memories.push([c,x.id]);}
 button(parent,"Review AI advice plan",async()=>{const record=await request("/api/advice-plan",{project:id,model:model.value,policy:policy.value,aspect:aspect.value,feedback:memories.filter(x=>x[0].checked).map(x=>x[1])});const box=item(parent,"Review AI context","Advisory only; no engine execution.");codeBlock(box,record);button(box,"Approve local advice",async()=>{if(confirm("Run five local model advice calls for this exact plan?")){await request("/api/advice-start",{record,sha256:record.sha256});notice("Advice started. Refresh to check progress.");await detail(id);}});});
@@ -40,7 +50,24 @@ if(["rendering","needs_review"].includes(r.state)){const reviewer=field(div,"Rec
 if(["preview_review","released"].includes(r.state)){
 const url=name=>"/api/export?"+new URLSearchParams({id:r.id,name});const v=document.createElement("video");v.controls=true;v.preload="none";v.playsInline=true;v.src=url("movie.mp4");div.append(v);const playback=document.createElement("p");playback.setAttribute("role","status");playback.textContent="Play and review the complete movie before final approval.";div.append(playback);v.addEventListener("error",()=>{playback.textContent="This browser could not play the MP4. Download it and review in a compatible player before approving.";});
 for(const name of ["movie.mp4","subtitles.srt"]){const a=document.createElement("a");a.href=url(name);a.download=name;a.textContent="Download "+name;a.className="download";div.append(a);}
-if(r.state==="preview_review"){codeBlock(div,r.quality);const reviewer=field(div,"Reviewer name","text");button(div,"Approve final package",async()=>{if(!reviewer.value.trim())throw Error("Reviewer required");if(confirm("Confirm you watched and reviewed this exact preview?")){await request("/api/finalize",{id:r.id,sha256:r.quality.sha256,reviewer:reviewer.value});await detail(id);}});}
+if(r.state==="preview_review"){codeBlock(div,r.quality);const reviewer=field(div,"Reviewer name","text");
+if(r.policy==="motion"){
+ const rows=[];
+ for(const shot of d.shots){
+  const b=item(div,"Shot "+shot.number+" cinematic review","Review actual footage and dialogue before checking each item.");
+  const visual={},voice={};
+  for(const k of ["identity","wardrobe","continuity","acting","camera"])visual[k]=field(b,"Shot "+shot.number+" "+k,"checkbox");
+  if(shot.dialogue)for(const k of ["speaker","pronunciation","emotion","timing","rights"])voice[k]=field(b,"Shot "+shot.number+" "+k,"checkbox");
+  rows.push({shot,visual,voice,note:field(b,"Shot "+shot.number+" review note","text")});
+ }
+ button(div,"Review cinematic release",async()=>{
+  const readChecks=fields=>Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v.checked?"pass":"fail"]));
+  const reviews=rows.map(x=>({number:x.shot.number,visual:readChecks(x.visual),voice:x.shot.dialogue?readChecks(x.voice):null,note:x.note.value}));
+  const record=await request("/api/cinematic-review",{id:r.id,reviewer:reviewer.value,reviews});
+  reviewAction(div,record,"Approve reviewed cinematic package","/api/cinematic-release",()=>detail(id));
+ });
+}else button(div,"Approve final package",async()=>{if(!reviewer.value.trim())throw Error("Reviewer required");if(confirm("Confirm you watched and reviewed this exact preview?")){await request("/api/finalize",{id:r.id,sha256:r.quality.sha256,reviewer:reviewer.value});await detail(id);}});
+}
 if(r.state==="released"){const reviewer=field(div,"Feedback reviewer","text");const ratings={};for(const k of ["story","visual","audio","continuity"]){ratings[k]=field(div,k+" (0–100)","number");ratings[k].min=0;ratings[k].max=100;}const lesson=field(div,"Lesson","text");button(div,"Review feedback",async()=>{if(Object.values(ratings).some(x=>x.value===""))throw Error("All ratings required");const b={run:r.id,reviewer:reviewer.value,scores:Object.fromEntries(Object.entries(ratings).map(([k,x])=>[k,Number(x.value)])),lesson:lesson.value};const record=await request("/api/feedback-plan",b);const box=item(div,"Feedback review",record.sha256);codeBlock(box,record.body);button(box,"Save reviewed feedback",async()=>{if(confirm("Store this feedback for future optional use?")){await request("/api/feedback-record",{...b,sha256:record.sha256});await detail(id);}});});}
 }}
 const w=await request("/api/worker");if(w.worker)item(parent,"Current local operation",w.worker.operation+" · "+w.worker.state+" · "+w.worker.id);

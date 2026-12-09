@@ -98,6 +98,32 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(h["Cache-Control"],"no-store")
         self.assertFalse(json.loads(raw)["actual_neural_video_verified"])
         self.assertEqual(self.req("/api/engine-audit?path=other")[0],400)
+    def test_unified_plan_queue_and_owner_boundary(self):
+        self.assertEqual(self.req("/api/unified-plan",{"project":"0"*32,"policy":"mixed","aspect":"square"})[0],401)
+        p,run=self.ready_run()
+        code,_,raw=self.req("/api/unified-plan",{"project":p,"policy":"mixed","aspect":"square"})
+        self.assertEqual(code,200);record=json.loads(raw)
+        self.assertTrue(record["body"]["ready_for_preview"])
+        b={"record":record,"sha256":record["sha256"],"reviewer":"fixture"}
+        self.assertEqual(self.req("/api/unified-queue",{**b,"sha256":"0"*64})[0],400)
+        self.assertEqual(self.req("/api/unified-queue",b)[0],200)
+        self.assertEqual(self.req("/api/unified-queue",b)[0],400)
+    def test_motion_finalization_cannot_use_mixed_endpoint(self):
+        self.login()
+        from studio import agents
+        with patch.object(agents,"status",return_value={"body":{"policy":"motion"}}),patch.object(agents,"release") as release:
+            self.assertEqual(self.req("/api/finalize",{"id":"a"*64,"sha256":"b"*64,"reviewer":"fixture"})[0],400)
+            release.assert_not_called()
+    def test_cinematic_review_http_approval_boundary(self):
+        from studio import cinematic_readiness as cr
+        self.login()
+        record=cr.record({"run":"a"*64,"reviewer":"fixture","reviews":[]})
+        with patch.object(cr,"review_plan",return_value=record),patch.object(cr,"release",return_value={"state":"released"}) as release:
+            b={"record":record,"sha256":"0"*64}
+            self.assertEqual(self.req("/api/cinematic-release",b)[0],400)
+            release.assert_not_called()
+            self.assertEqual(self.req("/api/cinematic-release",{**b,"sha256":record["sha256"]})[0],200)
+            release.assert_called_once()
     def test_unauthenticated_data_and_import(self):
         self.assertEqual(self.req("/api/overview")[0],401)
         self.assertEqual(self.req("/api/import",{"screenplay":self.script,"mode":"drama"})[0],401)

@@ -32,7 +32,7 @@ jobs:
           python - <<'PYTEST'
           import unittest
           result=unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.discover('tests'))
-          raise SystemExit(not (result.wasSuccessful() and not result.skipped and result.testsRun >= 355))
+          raise SystemExit(not (result.wasSuccessful() and not result.skipped and result.testsRun >= 358))
           PYTEST
       - name: Real local release demo and restored workspace
         if: matrix.python == '3.11'
@@ -49,6 +49,23 @@ jobs:
           shutil.copyfile(movie.parent/"subtitles.srt","demo_evidence/subtitles.srt")
           shutil.copyfile(root/"demo-report.json","demo_evidence/demo-report.json")
           PY
+      - name: Package reviewed local source and verify unpacked entrypoints
+        if: matrix.python == '3.11'
+        run: |
+          mkdir -p source_package
+          git archive --format=zip --prefix=NEXUS-GENESIS/ HEAD README.md requirements-core.txt studio scripts docs tests > source_package/NEXUS-GENESIS-local-source.zip
+          sha256sum source_package/NEXUS-GENESIS-local-source.zip > source_package/SHA256SUMS
+          python -m zipfile -e source_package/NEXUS-GENESIS-local-source.zip unpacked
+          cd unpacked/NEXUS-GENESIS
+          python -m studio.release_candidate setup-check
+          python -m studio.dashboard --help
+          python -m studio.production_queue --help
+      - uses: actions/upload-artifact@v4
+        if: matrix.python == '3.11'
+        with:
+          name: genesis-local-source
+          path: source_package/
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         if: matrix.python == '3.11'
         with:

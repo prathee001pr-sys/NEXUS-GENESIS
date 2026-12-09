@@ -17,7 +17,7 @@ from .production import ProductionStudio
 from .agents import register, report, status as agent_status, tables as agent_tables
 from .evolve import profile, memory
 from .engine_control import inventory
-from . import dashboard_ops as ops, agents, llm_agents, evolve, draft_workflow, dashboard_story, advice_evaluation, preview_recovery, production_upgrade, dashboard_queue, operational_acceptance, engine_acceptance
+from . import dashboard_ops as ops, agents, llm_agents, evolve, draft_workflow, dashboard_story, advice_evaluation, preview_recovery, production_upgrade, dashboard_queue, operational_acceptance, engine_acceptance, release_candidate, cinematic_readiness
 
 STATIC=Path(__file__).with_name("web")
 MAX_BODY=2*1024*1024
@@ -50,8 +50,9 @@ def project_detail(s,p):
             item=llm_agents.status(s,key);advice.append({"id":key,"state":item["state"],"steps":item["steps"]})
             if len(advice)>=10:break
     structured=s.db.execute("SELECT 1 FROM screenplays WHERE project=?",(p,)).fetchone()
+    dialogue={x["number"]:bool(x["dialogue"]) for x in s.screenplay(p)["shots"]} if structured else {}
     return {"id":p,"title":plan["title"],"mode":plan["mode"],
-            "shots":[{"number":x["number"],"duration":x["duration"]} for x in plan["scenes"]],
+            "shots":[{"number":x["number"],"duration":x["duration"],"dialogue":dialogue.get(x["number"],False)} for x in plan["scenes"]],
             "characters":len(plan["characters"]),"structured":bool(structured),"runs":runs,"advice":advice,
             "media":[{"number":x["number"],"roles":{k:{"kind":v["kind"],"sha256":v["sha256"]} for k,v in s.shot_assets(p,x["number"]).items()}} for x in plan["scenes"]],
             "quality":s.quality(p),"handoff":report(s,p,"mixed","vertical") if structured else None}
@@ -210,7 +211,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Origin")!=self.server.origin:
             self.json(403,{"error":"same-origin request required"});return
         u=urlsplit(self.path);action=u.path
-        if action not in ("/api/login","/api/logout","/api/import","/api/register","/api/upload","/api/render","/api/finalize","/api/advice-plan","/api/advice-start","/api/feedback-plan","/api/feedback-record","/api/draft-plan","/api/draft-start","/api/draft-review","/api/draft-import","/api/book-plan","/api/book-create","/api/chapter-plan","/api/chapter-start","/api/chapter-review","/api/chapter-accept","/api/story-compile","/api/story-import","/api/recovery-plan","/api/recovery-accept","/api/queue-plan","/api/queue-add","/api/queue-start","/api/queue-cancel","/api/queue-recover-plan","/api/queue-recover") or (u.query and action!="/api/upload"):
+        if action not in ("/api/login","/api/logout","/api/import","/api/register","/api/upload","/api/render","/api/finalize","/api/advice-plan","/api/advice-start","/api/feedback-plan","/api/feedback-record","/api/draft-plan","/api/draft-start","/api/draft-review","/api/draft-import","/api/book-plan","/api/book-create","/api/chapter-plan","/api/chapter-start","/api/chapter-review","/api/chapter-accept","/api/story-compile","/api/story-import","/api/recovery-plan","/api/recovery-accept","/api/queue-plan","/api/queue-add","/api/queue-start","/api/queue-cancel","/api/queue-recover-plan","/api/queue-recover","/api/unified-plan","/api/unified-queue","/api/cinematic-review","/api/cinematic-release") or (u.query and action!="/api/upload"):
             self.json(404,{"error":"not found"});return
         if action!="/api/login" and not self.require_auth():return
         if action not in ("/api/login","/api/logout") and self.server.worker.busy():
@@ -244,6 +245,24 @@ class Handler(BaseHTTPRequestHandler):
                     result=dashboard_story.post(s,self.server.worker,action[5:],b)
                 elif action in ("/api/queue-plan","/api/queue-add","/api/queue-start","/api/queue-cancel","/api/queue-recover-plan","/api/queue-recover"):
                     result=dashboard_queue.post(s,self.server.worker,action[5:],b)
+                elif action=="/api/unified-plan":
+                    if set(b)!={"project","policy","aspect"} or not ID.fullmatch(b["project"]):raise ValueError("invalid unified plan")
+                    result=release_candidate.project_plan(s,b["project"],b["policy"],b["aspect"])
+                elif action=="/api/unified-queue":
+                    if set(b)!={"record","sha256","reviewer"}:raise ValueError("invalid unified approval")
+                    supplied=b["record"];p=supplied["body"]
+                    expected=release_candidate.project_plan(s,p["project"],p["policy"],p["aspect"])
+                    if supplied!=expected or expected["sha256"]!=ops.valid_key(b["sha256"]):raise ValueError("unified plan changed")
+                    result=release_candidate.register_preview(s,expected,b["sha256"],b["reviewer"])
+                elif action=="/api/cinematic-review":
+                    if set(b)!={"id","reviewer","reviews"}:raise ValueError("invalid cinematic review")
+                    result=cinematic_readiness.review_plan(s,ops.valid_key(b["id"]),b["reviewer"],b["reviews"])
+                elif action=="/api/cinematic-release":
+                    if set(b)!={"record","sha256"}:raise ValueError("invalid cinematic approval")
+                    supplied=b["record"];p=supplied["body"]
+                    expected=cinematic_readiness.review_plan(s,ops.valid_key(p["run"]),p["reviewer"],p["reviews"])
+                    if supplied!=expected or expected["sha256"]!=ops.valid_key(b["sha256"]):raise ValueError("cinematic plan changed")
+                    result=cinematic_readiness.release(s,expected,b["sha256"])
                 elif action=="/api/draft-plan":
                     if not {"model","idea","language"}<=set(b) or set(b)-{"model","idea","language","shot_count","character_count"}:raise ValueError("invalid draft plan")
                     result=ops.draft_plan(b["model"],b["idea"],b["language"],b.get("shot_count",1),b.get("character_count",1))
@@ -267,7 +286,9 @@ class Handler(BaseHTTPRequestHandler):
                     result=ops.start_render(s,self.server.worker,b["id"],b["sha256"])
                 elif action=="/api/finalize":
                     if set(b)!={"id","sha256","reviewer"}:raise ValueError("invalid final review")
-                    result=agents.release(s,ops.valid_key(b["id"]),b["sha256"],b["reviewer"])
+                    key=ops.valid_key(b["id"])
+                    if agents.status(s,key)["body"]["policy"]=="motion":raise ValueError("strict cinematic review required")
+                    result=agents.release(s,key,b["sha256"],b["reviewer"])
                 elif action=="/api/advice-plan":
                     if set(b)!={"project","model","policy","aspect","feedback"} or not ID.fullmatch(b["project"]):raise ValueError("invalid advice plan")
                     result=ops.advice_plan(s,b["project"],b["model"],b["policy"],b["aspect"],b["feedback"])

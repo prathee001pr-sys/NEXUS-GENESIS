@@ -77,6 +77,10 @@ def start_render(s,worker,key,approved):
     if key!=approved:raise ValueError("render approval mismatch")
     r=agents.current(s,key)
     if r["state"]!="awaiting_approval":raise ValueError("run not awaiting approval")
+    if r["body"]["policy"]=="motion":
+        from .release_candidate import project_plan
+        b=r["body"]
+        if not project_plan(s,b["project"],b["policy"],b["aspect"])["body"]["ready_for_preview"]:raise ValueError("reviewed cinematic inputs required")
     return worker.start("render",key,lambda studio:agents.produce(studio,key,approved))
 
 def advice_plan(s,project,model,policy,aspect,feedback):
