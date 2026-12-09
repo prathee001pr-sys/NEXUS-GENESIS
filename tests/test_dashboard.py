@@ -232,4 +232,12 @@ class DashboardTests(unittest.TestCase):
             self.assertEqual(self.req("/api/drafts")[0],200)
         finally:leave.set()
         self.assertEqual(self.wait_worker()["state"],"completed")
+    def test_linked_draft_scope_http(self):
+        self.login();provider=self.draft_provider()
+        with patch("studio.dashboard_ops.Ollama",return_value=provider):
+            b={"model":"fixture:1","idea":"Linked story","language":"English","shot_count":3}
+            status,_,raw=self.req("/api/draft-plan",b);self.assertEqual(status,200)
+            self.assertEqual(json.loads(raw)["body"]["shot_count"],3)
+            self.assertEqual(self.req("/api/draft-plan",{**b,"shot_count":5})[0],400)
+            self.assertEqual(self.req("/api/draft-plan",{**b,"shot_count":True})[0],400)
 if __name__=="__main__":unittest.main()
