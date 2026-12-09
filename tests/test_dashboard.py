@@ -63,6 +63,33 @@ class DashboardTests(unittest.TestCase):
         self.assertFalse(report["release_authorized"])
         self.assertEqual(len(report["shots"]),2)
         self.assertEqual(self.req("/api/readiness?id=../private")[0],400)
+    def test_queue_authenticated_preview_execution(self):
+        self.assertEqual(self.req("/api/queue")[0],401)
+        p,run=self.ready_run()
+        status,_,raw=self.req("/api/queue-plan",{"id":run,"reviewer":"fixture"})
+        self.assertEqual(status,200);record=json.loads(raw);key=record["sha256"]
+        self.assertEqual(self.req("/api/queue-add",{"record":record,"sha256":"0"*64})[0],400)
+        self.assertEqual(self.req("/api/queue-add",{"record":record,"sha256":key})[0],200)
+        self.assertEqual(self.req("/api/queue-start",{"id":key,"sha256":"0"*64})[0],400)
+        self.assertEqual(self.req("/api/queue-start",{"id":key,"sha256":key})[0],200)
+        self.wait_worker()
+        result=json.loads(self.req("/api/queue")[2])["items"][0]
+        self.assertEqual(result["state"],"completed")
+        self.assertEqual(result["run_state"],"preview_review")
+        self.assertEqual(self.req("/api/queue-cancel",{"id":key,"sha256":key})[0],400)
+    def test_queue_cancel_and_acceptance(self):
+        p,run=self.ready_run()
+        r=json.loads(self.req("/api/queue-plan",{"id":run,"reviewer":"fixture"})[2]);key=r["sha256"]
+        self.assertEqual(self.req("/api/queue-add",{"record":r,"sha256":key})[0],200)
+        self.assertEqual(self.req("/api/queue-cancel",{"id":key,"sha256":key})[0],200)
+        self.assertEqual(self.req("/api/queue-start",{"id":key,"sha256":key})[0],400)
+        result=json.loads(self.req("/api/acceptance?id="+p)[2])
+        self.assertTrue(result["timing_ready"]);self.assertFalse(result["release_authorized"])
+        self.assertIsNone(result["chapter_coverage"])
+        self.assertFalse(json.loads(self.req("/api/evolve-gate")[2])["promotion"])
+        self.req("/api/logout",{})
+        self.assertEqual(self.req("/api/acceptance?id="+p)[0],401)
+        self.assertEqual(self.req("/api/evolve-gate")[0],401)
     def test_unauthenticated_data_and_import(self):
         self.assertEqual(self.req("/api/overview")[0],401)
         self.assertEqual(self.req("/api/import",{"screenplay":self.script,"mode":"drama"})[0],401)

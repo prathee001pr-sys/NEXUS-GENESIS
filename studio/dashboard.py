@@ -17,7 +17,7 @@ from .production import ProductionStudio
 from .agents import register, report, status as agent_status, tables as agent_tables
 from .evolve import profile, memory
 from .engine_control import inventory
-from . import dashboard_ops as ops, agents, llm_agents, evolve, draft_workflow, dashboard_story, advice_evaluation, preview_recovery, production_upgrade
+from . import dashboard_ops as ops, agents, llm_agents, evolve, draft_workflow, dashboard_story, advice_evaluation, preview_recovery, production_upgrade, dashboard_queue, operational_acceptance
 
 STATIC=Path(__file__).with_name("web")
 MAX_BODY=2*1024*1024
@@ -126,7 +126,7 @@ class Handler(BaseHTTPRequestHandler):
             name,mime=assets[u.path];self.send(200,(STATIC/name).read_bytes(),mime);return
         if u.path in ("/icon-192.png","/icon-512.png") and not u.query:
             self.send(200,icon(192 if u.path=="/icon-192.png" else 512),"image/png");return
-        if u.path not in ("/api/overview","/api/project","/api/worker","/api/export","/api/feedback","/api/drafts","/api/draft","/api/stories","/api/story","/api/advice-evaluation","/api/readiness"):
+        if u.path not in ("/api/overview","/api/project","/api/worker","/api/export","/api/feedback","/api/drafts","/api/draft","/api/stories","/api/story","/api/advice-evaluation","/api/readiness","/api/queue","/api/acceptance","/api/evolve-gate"):
             self.json(404,{"error":"not found"});return
         if not self.require_auth():return
         if u.path=="/api/worker" and not u.query:
@@ -144,6 +144,14 @@ class Handler(BaseHTTPRequestHandler):
                 q=parse_qs(u.query,strict_parsing=True)
                 if set(q)!={"id"} or len(q["id"])!=1:raise ValueError("story ID required")
                 result=dashboard_story.detail(s,ops.valid_key(q["id"][0]))
+            elif u.path=="/api/queue" and not u.query:
+                result=dashboard_queue.list_preview(s)
+            elif u.path=="/api/evolve-gate" and not u.query:
+                result=operational_acceptance.evolve_gate(s)
+            elif u.path=="/api/acceptance":
+                q=parse_qs(u.query,strict_parsing=True)
+                if set(q)!={"id"} or len(q["id"])!=1 or not ID.fullmatch(q["id"][0]):raise ValueError("project ID required")
+                result=dashboard_queue.acceptance(s,q["id"][0])
             elif u.path=="/api/readiness":
                 q=parse_qs(u.query,strict_parsing=True)
                 if set(q)!={"id"} or len(q["id"])!=1 or not ID.fullmatch(q["id"][0]):raise ValueError("project ID required")
@@ -200,7 +208,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Origin")!=self.server.origin:
             self.json(403,{"error":"same-origin request required"});return
         u=urlsplit(self.path);action=u.path
-        if action not in ("/api/login","/api/logout","/api/import","/api/register","/api/upload","/api/render","/api/finalize","/api/advice-plan","/api/advice-start","/api/feedback-plan","/api/feedback-record","/api/draft-plan","/api/draft-start","/api/draft-review","/api/draft-import","/api/book-plan","/api/book-create","/api/chapter-plan","/api/chapter-start","/api/chapter-review","/api/chapter-accept","/api/story-compile","/api/story-import","/api/recovery-plan","/api/recovery-accept") or (u.query and action!="/api/upload"):
+        if action not in ("/api/login","/api/logout","/api/import","/api/register","/api/upload","/api/render","/api/finalize","/api/advice-plan","/api/advice-start","/api/feedback-plan","/api/feedback-record","/api/draft-plan","/api/draft-start","/api/draft-review","/api/draft-import","/api/book-plan","/api/book-create","/api/chapter-plan","/api/chapter-start","/api/chapter-review","/api/chapter-accept","/api/story-compile","/api/story-import","/api/recovery-plan","/api/recovery-accept","/api/queue-plan","/api/queue-add","/api/queue-start","/api/queue-cancel","/api/queue-recover-plan","/api/queue-recover") or (u.query and action!="/api/upload"):
             self.json(404,{"error":"not found"});return
         if action!="/api/login" and not self.require_auth():return
         if action not in ("/api/login","/api/logout") and self.server.worker.busy():
@@ -232,6 +240,8 @@ class Handler(BaseHTTPRequestHandler):
                     result={"id":s.import_screenplay(b["screenplay"],b["mode"])}
                 elif action in ("/api/book-plan","/api/book-create","/api/chapter-plan","/api/chapter-start","/api/chapter-review","/api/chapter-accept","/api/story-compile","/api/story-import"):
                     result=dashboard_story.post(s,self.server.worker,action[5:],b)
+                elif action in ("/api/queue-plan","/api/queue-add","/api/queue-start","/api/queue-cancel","/api/queue-recover-plan","/api/queue-recover"):
+                    result=dashboard_queue.post(s,self.server.worker,action[5:],b)
                 elif action=="/api/draft-plan":
                     if not {"model","idea","language"}<=set(b) or set(b)-{"model","idea","language","shot_count","character_count"}:raise ValueError("invalid draft plan")
                     result=ops.draft_plan(b["model"],b["idea"],b["language"],b.get("shot_count",1),b.get("character_count",1))

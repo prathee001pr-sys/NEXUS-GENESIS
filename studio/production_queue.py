@@ -69,6 +69,16 @@ def enqueue(s,reviewed,key):
         s.db.execute("INSERT INTO production_queue VALUES(?,?,'queued',NULL)",(key,canonical(b)))
     return queue_status(s,key)
 
+def cancel_queued(s,key,approved_sha):
+    if key!=approved_sha:raise ValueError("queue approval mismatch")
+    with s.db:
+        s.db.execute("BEGIN IMMEDIATE")
+        r=queue_status(s,key)
+        if r["state"]!="queued":raise ValueError("only queued items can be cancelled")
+        if s.db.execute("UPDATE production_queue SET state='cancelled' WHERE id=? AND state='queued'",(key,)).rowcount!=1:
+            raise ValueError("queue state conflict")
+    return queue_status(s,key)
+
 def execute(s,key,approved_sha):
     if key!=approved_sha:raise ValueError("queue approval mismatch")
     with s.db:

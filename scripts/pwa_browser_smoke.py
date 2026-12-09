@@ -41,7 +41,13 @@ def main():
                 page.get_by_label("Visual policy").select_option("mixed")
                 page.get_by_label("Aspect").select_option("square")
                 page.get_by_role("button",name="Register production plan").click()
-                page.get_by_role("button",name="Approve preview rendering").click()
+                page.get_by_label("Queue reviewer").fill("synthetic browser fixture")
+                page.get_by_role("button",name="Review queue plan").click()
+                page.get_by_role("button",name="Add reviewed preview to queue").click()
+                page.get_by_role("button",name="Start queued preview").click()
+                expect(page.locator("#notice")).to_contain_text("Queued preview started")
+                page.get_by_role("button",name="Open queued project").click()
+                expect(page.locator("#projects")).to_be_visible()
                 # Poll via the visible refresh button, not direct internal application hooks.
                 for _ in range(40):
                     if page.locator("video").count():break
@@ -142,6 +148,7 @@ def main():
                 expect(page.locator("#draftIdea")).to_have_value("")
                 expect(page.locator("#draftList")).to_be_empty()
                 expect(page.locator("#storyDetail")).to_be_empty()
+                expect(page.locator("#queueList")).to_be_empty()
                 print("PASS: real Chrome mobile-emulated production, reviewed draft and story UI with mocked model, logout clears private state")
                 context.close();browser.close()
         finally:

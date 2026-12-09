@@ -3,12 +3,12 @@ const $=id=>document.getElementById(id);
 let selected=null;
 let authEpoch=0;
 function notice(t){$("notice").textContent=t;}
-function clearPrivate(){authEpoch++;selected=null;for(const id of ["projectList","details","engineList","evolveInfo","draftPlanInfo","draftList","draftDetail","storyForm","storyList","storyDetail"])$(id).replaceChildren();$("script").value="";$("draftIdea").value="";$("draftModel").value="qwen2.5:1.5b";$("draftLanguage").value="English";$("draftShots").value="1";$("draftCharacters").value="1";$("code").value="";}
+function clearPrivate(){authEpoch++;selected=null;for(const id of ["projectList","details","engineList","evolveInfo","draftPlanInfo","draftList","draftDetail","storyForm","storyList","storyDetail","queueList"])$(id).replaceChildren();$("script").value="";$("draftIdea").value="";$("draftModel").value="qwen2.5:1.5b";$("draftLanguage").value="English";$("draftShots").value="1";$("draftCharacters").value="1";$("code").value="";}
 function locked(){clearPrivate();$("studio").hidden=true;$("login").hidden=false;$("logout").hidden=true;}
 function unlocked(){$("studio").hidden=false;$("login").hidden=true;$("logout").hidden=false;}
 async function request(path,body){const epoch=authEpoch;const opts={cache:"no-store",credentials:"same-origin"};if(body!==undefined){opts.method="POST";opts.headers={"Content-Type":"application/json"};opts.body=JSON.stringify(body);}const r=await fetch(path,opts);if(r.status===401){locked();throw Error("Owner login required");}const data=await r.json();if(epoch!==authEpoch)throw Error("Session changed");if(!r.ok)throw Error(data.error||"Request failed");return data;}
 function item(parent,title,detail){const div=document.createElement("div");div.className="entry";const b=document.createElement("strong");b.textContent=title;div.append(b);const p=document.createElement("p");p.textContent=detail;div.append(p);parent.append(div);return div;}
-function view(name){for(const id of ["projects","engines","evolve","import","drafts","stories"])$(id).hidden=id!==name;}
+function view(name){for(const id of ["projects","engines","evolve","import","drafts","stories","queue"])$(id).hidden=id!==name;}
 async function overview(){const d=await request("/api/overview");unlocked();$("projectList").replaceChildren();for(const p of d.projects){const div=item($("projectList"),p.title,p.mode+" · "+p.shots+" shots");const b=document.createElement("button");b.textContent="Open project";b.addEventListener("click",()=>safe(()=>detail(p.id)));div.append(b);}if(!d.projects.length)item($("projectList"),"No projects","Import a structured screenplay to begin.");$("engineList").replaceChildren();for(const [k,v] of Object.entries({...d.engines.engines,...d.engines.voice_engines}))item($("engineList"),k,v.integration+(v.binary_detected===undefined&&v.module_detected===undefined?"":" · Runtime detected: "+Boolean(v.binary_detected??v.module_detected)));$("evolveInfo").replaceChildren();item($("evolveInfo"),"Active look",d.evolve.look);item($("evolveInfo"),"Recent feedback records",String(d.memory_count_recent));notice("Connected to local studio.");}
 function button(parent,label,fn){const b=document.createElement("button");b.textContent=label;b.addEventListener("click",async()=>{b.disabled=true;try{await safe(fn);}finally{b.disabled=false;}});parent.append(b);return b;}
 function field(parent,label,kind,values=[]){const l=document.createElement("label");l.textContent=label;const x=document.createElement(kind==="select"?"select":"input");if(kind==="select"){for(const v of values){const o=document.createElement("option");o.value=v;o.textContent=v;x.append(o);}}else{x.type=kind;}x.setAttribute("aria-label",label);l.append(x);parent.append(l);return x;}
@@ -31,8 +31,10 @@ const feed=await request("/api/feedback");const memories=[];for(const x of feed.
 button(parent,"Review AI advice plan",async()=>{const record=await request("/api/advice-plan",{project:id,model:model.value,policy:policy.value,aspect:aspect.value,feedback:memories.filter(x=>x[0].checked).map(x=>x[1])});const box=item(parent,"Review AI context","Advisory only; no engine execution.");codeBlock(box,record);button(box,"Approve local advice",async()=>{if(confirm("Run five local model advice calls for this exact plan?")){await request("/api/advice-start",{record,sha256:record.sha256});notice("Advice started. Refresh to check progress.");await detail(id);}});});
 }
 if(d.structured)button(parent,"Inspect cinematic readiness",async()=>{const report=await request("/api/readiness?id="+encodeURIComponent(id));const box=item(parent,"Cinematic readiness",report.inputs_reviewed?"Local inputs present; final review required":"Unresolved local inputs");for(const x of report.references)item(box,x.character,x.state+" · "+x.reviewed_angles.join(", "));for(const x of report.shots)item(box,"Shot "+x.number,x.visual+" · voice: "+x.voice);});
+if(d.structured)button(parent,"Inspect production acceptance",async()=>{const r=await request("/api/acceptance?id="+encodeURIComponent(id));const box=item(parent,"Production acceptance",r.timing_ready?"Timing inputs present; review required":"Timing inputs unresolved");codeBlock(box,r);});
 for(const a of d.advice){const div=item(parent,"AI advice",a.state+" · "+a.id);for(const step of a.steps)item(div,step.role,step.decision.task_id+" · "+step.decision.note);}
 for(const r of d.runs){const div=item(parent,"Production run",r.state+" · "+r.policy+" · "+r.aspect+" · "+r.id);
+if(r.state==="awaiting_approval"){const qr=field(div,"Queue reviewer","text");button(div,"Review queue plan",async()=>{const record=await request("/api/queue-plan",{id:r.id,reviewer:qr.value});reviewAction(div,record,"Add reviewed preview to queue","/api/queue-add",async()=>{view("queue");await queueView();});});}
 if(r.state==="awaiting_approval")button(div,"Approve preview rendering",async()=>{if(confirm("Render exact registered plan "+r.id+"?")){await request("/api/render",{id:r.id,sha256:r.id});notice("Rendering started. Refresh to check progress.");await detail(id);}});
 if(["rendering","needs_review"].includes(r.state)){const reviewer=field(div,"Recovery reviewer","text");button(div,"Review existing preview recovery",async()=>{const record=await request("/api/recovery-plan",{id:r.id,reviewer:reviewer.value});reviewAction(div,record,"Recover existing preview","/api/recovery-accept",()=>detail(id));});}
 if(["preview_review","released"].includes(r.state)){
@@ -91,11 +93,24 @@ async function storyDetail(key){
  if(d.accepted.length){const reviewer=field(parent,"Compilation reviewer","text");
  button(parent,"Review complete screenplay",async()=>{const r=await request("/api/story-compile",{book:key,reviewer:reviewer.value});reviewAction(parent,r,"Import compiled project","/api/story-import",async result=>{$("storyDetail").replaceChildren();view("projects");await overview();await detail(result.project);notice("Reviewed story screenplay imported.");});});}
 }
+async function queueView(){
+ const d=await request("/api/queue"),parent=$("queueList");parent.replaceChildren();
+ if(!d.items.length)item(parent,"No queued previews","Review a production plan in Projects.");
+ for(const x of d.items){const box=item(parent,"Preview queue item",x.state+" · "+x.run_state+" · "+x.id);
+  button(box,"Open queued project",async()=>{view("projects");await overview();await detail(x.project);});
+  if(x.state==="queued"){
+   button(box,"Start queued preview",async()=>{if(!confirm("Render this exact queued preview?"))return;await request("/api/queue-start",{id:x.id,sha256:x.id});await queueView();notice("Queued preview started. Refresh queue to check status.");});
+   button(box,"Cancel queued preview",async()=>{if(!confirm("Cancel this never-started queue item?"))return;await request("/api/queue-cancel",{id:x.id,sha256:x.id});await queueView();});
+  }
+  if(["running","needs_review"].includes(x.state)){const reviewer=field(box,"Queue recovery reviewer","text");button(box,"Review queue recovery",async()=>{const r=await request("/api/queue-recover-plan",{id:x.id,reviewer:reviewer.value});reviewAction(box,r,"Reconcile existing queued output","/api/queue-recover",queueView);});}
+ }
+}
+$("queueRefresh").addEventListener("click",()=>safe(queueView));
 async function safe(fn){try{await fn();}catch(e){notice(e.message||"Local studio unavailable");}}
 $("loginForm").addEventListener("submit",e=>{e.preventDefault();safe(async()=>{const code=$("code").value;$("code").value="";await request("/api/login",{code});await overview();});});
 $("logout").addEventListener("click",()=>safe(async()=>{await request("/api/logout",{});locked();notice("Signed out.");}));
 $("refresh").addEventListener("click",()=>safe(async()=>{await overview();if(selected)await detail(selected);}));
-for(const b of document.querySelectorAll("[data-view]"))b.addEventListener("click",()=>{view(b.dataset.view);if(b.dataset.view==="drafts")safe(drafts);if(b.dataset.view==="stories")safe(stories);if(b.dataset.view==="evolve")safe(async()=>{await overview();const d=await request("/api/advice-evaluation");item($("evolveInfo"),"Matched advice evaluations",String(d.cases));codeBlock($("evolveInfo"),d);});});
+for(const b of document.querySelectorAll("[data-view]"))b.addEventListener("click",()=>{view(b.dataset.view);if(b.dataset.view==="drafts")safe(drafts);if(b.dataset.view==="stories")safe(stories);if(b.dataset.view==="queue")safe(queueView);if(b.dataset.view==="evolve")safe(async()=>{await overview();const d=await request("/api/advice-evaluation");item($("evolveInfo"),"Matched advice evaluations",String(d.cases));codeBlock($("evolveInfo"),d);const gate=await request("/api/evolve-gate");item($("evolveInfo"),"Project-balanced evaluation",gate.eligible_for_manual_review?"Eligible for human review":"Insufficient improvement evidence");codeBlock($("evolveInfo"),gate);});});
 $("importForm").addEventListener("submit",e=>{e.preventDefault();safe(async()=>{const screenplay=JSON.parse($("script").value);const r=await request("/api/import",{screenplay,mode:$("mode").value});$("script").value="";view("projects");await overview();await detail(r.id);notice("New screenplay imported.");});});
 window.addEventListener("offline",()=>{locked();notice("Offline: private workspace data is unavailable.");});
 if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js").catch(()=>{});

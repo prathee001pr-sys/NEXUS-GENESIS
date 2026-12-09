@@ -112,4 +112,14 @@ class StoryMemoryTests(unittest.TestCase):
         self.assertEqual(r["body"]["frames"],500)
         self.assertEqual(r["body"]["chapters"][1]["first_frame"],250)
         self.assertEqual(r["body"]["seconds"],20)
+    def test_compiled_chapter_coverage_tracks_missing_visuals(self):
+        from studio import dashboard_queue as dq
+        self.accept("Plant","Seed planted")
+        self.accept("Water","Seed watered")
+        p=sc.compile_plan(self.s,self.key,"fixture");r=sc.import_reviewed(self.s,p,p["sha256"])
+        coverage=dq.chapter_coverage(self.s,r["project"])
+        self.assertEqual(len(coverage["chapters"]),2)
+        self.assertEqual(coverage["chapters"][1]["unresolved_shots"],[3,4])
+        self.assertEqual(coverage["chapters"][0]["frames"],250)
+        self.assertFalse(dq.acceptance(self.s,r["project"])["release_authorized"])
 if __name__=="__main__":unittest.main()

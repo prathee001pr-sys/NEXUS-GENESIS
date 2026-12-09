@@ -70,4 +70,14 @@ class QueueTests(unittest.TestCase):
         self.assertEqual(r["body"]["shots"][1]["start_frame"],10)
         with self.s.db:self.s.db.execute("DELETE FROM shot_media WHERE project=? AND number=1",(self.p,))
         self.assertFalse(q.timing_report(self.s,self.p)["body"]["timing_ready"])
+    def test_cancel_only_never_started_and_no_output(self):
+        r=self.queued();key=r["id"]
+        with self.assertRaises(ValueError):q.cancel_queued(self.s,key,"wrong")
+        self.assertEqual(q.cancel_queued(self.s,key,key)["state"],"cancelled")
+        with self.assertRaises(ValueError):q.execute(self.s,key,key)
+        self.assertEqual(agents.status(self.s,r["body"]["target"])["state"],"awaiting_approval")
+    def test_queue_recovery_blocks_cancellation_of_ambiguous_job(self):
+        r=self.queued();key=r["id"]
+        with self.s.db:self.s.db.execute("UPDATE production_queue SET state='needs_review' WHERE id=?",(key,))
+        with self.assertRaisesRegex(ValueError,"only queued"):q.cancel_queued(self.s,key,key)
 if __name__=="__main__":unittest.main()
