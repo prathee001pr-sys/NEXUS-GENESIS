@@ -17,7 +17,7 @@ from .production import ProductionStudio
 from .agents import register, report, status as agent_status, tables as agent_tables
 from .evolve import profile, memory
 from .engine_control import inventory
-from . import dashboard_ops as ops, agents, llm_agents, evolve, draft_workflow
+from . import dashboard_ops as ops, agents, llm_agents, evolve, draft_workflow, dashboard_story, advice_evaluation
 
 STATIC=Path(__file__).with_name("web")
 MAX_BODY=2*1024*1024
@@ -126,7 +126,7 @@ class Handler(BaseHTTPRequestHandler):
             name,mime=assets[u.path];self.send(200,(STATIC/name).read_bytes(),mime);return
         if u.path in ("/icon-192.png","/icon-512.png") and not u.query:
             self.send(200,icon(192 if u.path=="/icon-192.png" else 512),"image/png");return
-        if u.path not in ("/api/overview","/api/project","/api/worker","/api/export","/api/feedback","/api/drafts","/api/draft"):
+        if u.path not in ("/api/overview","/api/project","/api/worker","/api/export","/api/feedback","/api/drafts","/api/draft","/api/stories","/api/story","/api/advice-evaluation"):
             self.json(404,{"error":"not found"});return
         if not self.require_auth():return
         if u.path=="/api/worker" and not u.query:
@@ -138,6 +138,14 @@ class Handler(BaseHTTPRequestHandler):
                 if set(q)!={"id","name"} or any(len(x)!=1 for x in q.values()):raise ValueError("invalid export request")
                 path=ops.media_file(s,q["id"][0],q["name"][0])
                 self.stream_file(path);return
+            elif u.path=="/api/stories" and not u.query:
+                result={"stories":dashboard_story.recent(s)}
+            elif u.path=="/api/story":
+                q=parse_qs(u.query,strict_parsing=True)
+                if set(q)!={"id"} or len(q["id"])!=1:raise ValueError("story ID required")
+                result=dashboard_story.detail(s,ops.valid_key(q["id"][0]))
+            elif u.path=="/api/advice-evaluation" and not u.query:
+                result=advice_evaluation.summary(s)
             elif u.path=="/api/drafts" and not u.query:
                 result={"drafts":draft_workflow.recent(s)}
             elif u.path=="/api/draft":
@@ -188,7 +196,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Origin")!=self.server.origin:
             self.json(403,{"error":"same-origin request required"});return
         u=urlsplit(self.path);action=u.path
-        if action not in ("/api/login","/api/logout","/api/import","/api/register","/api/upload","/api/render","/api/finalize","/api/advice-plan","/api/advice-start","/api/feedback-plan","/api/feedback-record","/api/draft-plan","/api/draft-start","/api/draft-review","/api/draft-import") or (u.query and action!="/api/upload"):
+        if action not in ("/api/login","/api/logout","/api/import","/api/register","/api/upload","/api/render","/api/finalize","/api/advice-plan","/api/advice-start","/api/feedback-plan","/api/feedback-record","/api/draft-plan","/api/draft-start","/api/draft-review","/api/draft-import","/api/book-plan","/api/book-create","/api/chapter-plan","/api/chapter-start","/api/chapter-review","/api/chapter-accept","/api/story-compile","/api/story-import") or (u.query and action!="/api/upload"):
             self.json(404,{"error":"not found"});return
         if action!="/api/login" and not self.require_auth():return
         if action not in ("/api/login","/api/logout") and self.server.worker.busy():
@@ -218,6 +226,8 @@ class Handler(BaseHTTPRequestHandler):
                 if self.path=="/api/import":
                     if set(b)!={"screenplay","mode"}:raise ValueError("invalid import")
                     result={"id":s.import_screenplay(b["screenplay"],b["mode"])}
+                elif action in ("/api/book-plan","/api/book-create","/api/chapter-plan","/api/chapter-start","/api/chapter-review","/api/chapter-accept","/api/story-compile","/api/story-import"):
+                    result=dashboard_story.post(s,self.server.worker,action[5:],b)
                 elif action=="/api/draft-plan":
                     if not {"model","idea","language"}<=set(b) or set(b)-{"model","idea","language","shot_count","character_count"}:raise ValueError("invalid draft plan")
                     result=ops.draft_plan(b["model"],b["idea"],b["language"],b.get("shot_count",1),b.get("character_count",1))
