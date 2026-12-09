@@ -59,4 +59,13 @@ class DraftWorkflowTests(unittest.TestCase):
         with self.s.db:self.s.db.execute("UPDATE llm_drafts SET result=replace(result,'Garden','Changed') WHERE id=?",(r["id"],))
         with self.assertRaisesRegex(ValueError,"result integrity"):m.import_reviewed(self.s,review,review["sha256"])
         self.assertEqual(self.count(),0)
+    def test_linked_draft_import_retains_all_shots(self):
+        original=self.draft["shots"][0]
+        self.draft["shots"]=[{**original,"number":i,"visual":f"Action {i}"} for i in range(1,4)]
+        p=plan(self.provider,"fixture:1","Original linked story",shot_count=3)
+        r=m.generate(self.s,self.provider,p,p["sha256"])
+        review=m.review_plan(self.s,r["id"],"fixture")
+        imported=m.import_reviewed(self.s,review,review["sha256"])
+        self.assertEqual(len(self.s.screenplay(imported["project"])["shots"]),3)
+        self.assertEqual(self.count(),1)
 if __name__=="__main__":unittest.main()
